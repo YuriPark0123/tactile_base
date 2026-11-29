@@ -59,7 +59,7 @@ different settings (open-loop 20 steps, a different prompt), so do not use them 
 | insert_USB | 24/100 | |
 | gear_assembly | 84/100 | |
 | empty_can_selection | 56/100 | |
-| grasp_chip | 92/100 | 84/99 |
+| grasp_chip | 92/100 | 85/100 |
 
 All OpenVTLA numbers above are 100-episode runs on seeds 10000-10099 (gear and can were run on 2026-11-27).
 
