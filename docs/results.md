@@ -5,10 +5,10 @@
 
 | task | baseline (OpenVTLA) | DAgger | DAgger + event head | vision-only |
 |---|---|---|---|---|
-| insert_USB | 24% (24/100) | **73% (73/100)** | 50% (10/20, 20회) | 평가 예정 |
-| gear_assembly | **84% (84/100)** | 57% (57/100) | 80% (16/20, 20회, 100회 평가 중) | 평가 예정 |
-| empty_can_selection | 56% (56/100) | **79% (79/100)** | 60% (12/20, 20회) | 평가 예정 |
-| grasp_chip | **92% (92/100)** | 88% (88/100) | 95% (19/20, 20회) | 85% (85/100) |
+| insert_USB | 24% (24/100) | **73% (73/100)** | 56% (56/100) | 38% (38/100) |
+| gear_assembly | **84% (84/100)** | 57% (57/100) | 72% (72/100) | 79% (79/100) |
+| empty_can_selection | 56% (56/100) | **79% (79/100)** | 76% (76/100) | 62% (62/100) |
+| grasp_chip | **92% (92/100)** | 88% (88/100) | 95% (19/20, 20회, 100회 평가 중) | 85% (85/100) |
 
 굵은 글씨는 100회 결과 중 task별 최고 성공률입니다 (20회 결과는 오차가 ±10%p 정도라 비교에서 뺐습니다).
 baseline의 처음 20개 seed (10000-10019) 결과: insert_USB 3/20, gear 17/20, empty_can 12/20, grasp_chip 19/20.
@@ -30,8 +30,11 @@ baseline의 처음 20개 seed (10000-10019) 결과: insert_USB 3/20, gear 17/20,
   - gear: 16회 모두 기어 삽입 후 회전 중 맞물림이 미끄러짐.
   - empty_can: 44회 중 39회가 무게를 잘못 판단해 다른 캔을 고름.
   - grasp_chip: 8회 (충돌 4, 과도하게 쥠 2, 시간 초과 2).
-- 진행 중:
-  - DAgger + event head 열을 100회로 늘리는 중입니다 (seed 10020-10099를 추가, gear부터).
-  - gear가 끝나면 vision-only gear / empty_can / insert_USB 100회를 먼저 돌리고, 나머지 event head 모델을 이어서 평가합니다.
+- DAgger vs DAgger + event head (100회): gear는 event가 높고 (72% vs 57%), insert_USB는 일반 DAgger가 높습니다 (73% vs 56%).
+  - 두 task 모두 차이가 15%p 이상이라 우연으로 보기는 어렵습니다 (p ≈ 0.02 / 0.01).
+  - empty_can은 차이가 없습니다 (79% vs 76%).
+  - gear 실패: 끼운 뒤 회전하지 않고 멈춤 35 → 24회, 회전 중 미끄러짐 8 → 4회.
+  - insert_USB 실패: 슬롯 입구에 걸림 17 → 26회, 슬롯 위 14 mm 이상 10 → 18회.
+- 진행 중: grasp_chip DAgger + event head 100회.
 
 자세한 내용: [dagger.md](dagger.md), [vision_baseline.md](vision_baseline.md).
