@@ -247,3 +247,26 @@ python scripts/run_force_seeds.py --out eval_result/openpi_dagger/grasp_chip/r1 
 | 개입 없이 실패 | 2 | 2 (집기 실패 시간 초과, `grasp_stalled` 추가 전) |
 
 학습 데이터 (r1+r2): 26,336 프레임 = 교정 구간 25개 (12,455 프레임) + base 성공 34개 (13,881 프레임). 라벨 1: 272, 0: 26,064.
+
+## event head 진단 (2026-11-30)
+
+`scripts/diag_event_head.py`: task마다 DAgger 학습 데이터 (AnyTouch2 cache + event 라벨)에서 두 가지를 측정.
+- probe: 고정된 AnyTouch2 토큰 (cls_pool2, 센서별 평균 → 2 x 768)으로 선형 로지스틱 회귀. rollout 단위 5-fold 교차검증 (held-out).
+  라벨이 촉각만으로 얼마나 예측 가능한지를 보여주는 하한값.
+- head: 학습된 `*_dagger_event` 체크포인트의 event head (학습과 같은 forward). 학습 프레임 기준의 적합도.
+- AP의 우연 수준 = 양성 비율.
+
+| task (라벨) | 양성 비율 | probe AUROC (held-out) | probe AP | head AUROC (학습) | head AP | 100회: DAgger → +event |
+|---|---|---|---|---|---|---|
+| gear_assembly (`blocked`) | 4.3% | **0.97** | 0.60 | 0.995 | 0.90 | 57% → **72%** |
+| empty_can_selection (`empty`) | 87% | 0.92 | 0.99 | 0.997 | 0.999 | 79% → 76% |
+| grasp_chip (`impact`) | 1.0% | 0.87 | 0.13 | 0.96 | 0.84 | 88% → 평가 중 |
+| insert_USB (`jam`) | 2.8% | **0.81** | 0.16 | 0.94 | 0.65 | **73% → 56%** |
+
+- 모든 head는 학습 라벨을 어느 정도 맞힘 (학습 기준 AUROC 0.94 이상). 이전에 추정한 "head가 학습되지 않음"은 맞지 않음.
+- 차이는 라벨이 촉각으로 얼마나 구분되는가에 있음.
+  - gear `blocked`는 촉각만으로 held-out AUROC 0.97로 잘 구분되고, event가 도움이 된 유일한 task.
+  - insert_USB `jam`은 0.81로 가장 낮고 (학습 0.94와 격차가 큼 = 일반화되지 않는 부분을 외움), event가 가장 크게 손해.
+  - `jam`은 "슬롯 축 8 mm 이내, 높이 3-14 mm" 같은 기하 조건이라 플러그가 닿지 않은 프레임도 포함됨.
+- empty_can `empty`는 구분은 되지만 (0.92) 캔을 들고 있을 때만 정의되고 양성이 87%라, 일반 DAgger가 이미 배운 정보와 겹치는 것으로 보임.
+- 다음 단계: 라벨을 촉각으로 관측 가능한 접촉 상태로 다시 정의하고, probe held-out AUROC로 먼저 걸러서 (평가 seed를 쓰지 않고) 학습할 라벨을 고름.
