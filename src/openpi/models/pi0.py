@@ -156,6 +156,18 @@ class Pi0(_model.BaseModel):
                 bias_init=nnx.initializers.zeros_init(),
                 rngs=rngs,
             )
+        self.tactile_state_token = bool(config.tactile_state_token) and config.tactile_tokens > 0 and config.tactile_event_weight > 0.0
+        self.tactile_state_teacher = float(config.tactile_state_teacher)
+        self.tactile_state_vision_noise_classes = tuple(int(c) for c in config.tactile_state_vision_noise_classes)
+        if self.tactile_state_token:
+            # zero init: the extra token starts as a zero vector (the fine-tune starts close to the base model)
+            self.tactile_state_embed = nnx.Linear(
+                max(2, config.tactile_event_classes),
+                paligemma_config.width,
+                use_bias=False,
+                kernel_init=nnx.initializers.zeros_init(),
+                rngs=rngs,
+            )
 
         # This attribute gets automatically set by model.train() and model.eval().
         self.deterministic = True
@@ -212,8 +224,21 @@ class Pi0(_model.BaseModel):
             ar_mask += [False] * tokenized_inputs.shape[1]
         return tokens, input_mask, ar_mask, view_pooled
 
-    def _assemble_prefix(self, imgtext, tactile, tactile_mask):
-        """Prepend tactile tokens (OpenVTLA ① token concat) to a precomputed image+text sequence."""
+    def _event_logits(self, tactile_tokens):
+        """Event head on the pooled projected tactile tokens: [*b, 1] (binary) or [*b, K]."""
+        pooled = jnp.mean(tactile_tokens.astype(jnp.float32), axis=1)
+        return self.tactile_event_head(_l2_normalize(pooled)) / self.tactile_event_temp
+
+    def _state_distribution(self, logits):
+        if self.tactile_event_classes <= 1:
+            p = jax.nn.sigmoid(logits[..., 0])
+            return jnp.stack([1.0 - p, p], axis=-1)
+        return jax.nn.softmax(logits, axis=-1)
+
+    def _assemble_prefix(self, imgtext, tactile, tactile_mask, state_target=None, state_teacher=None):
+        """Prepend tactile tokens (OpenVTLA ① token concat) to a precomputed image+text sequence. With
+        tactile_state_token, one contact-state token (embedded predicted state distribution) follows the tactile tokens;
+        `state_target` [*b, K] / `state_teacher` [*b] (training) replace the prediction by the ground truth per sample."""
         tokens, input_mask, ar_mask = [], [], []
         if self.tactile_tokens > 0:
             if tactile is None:
@@ -223,6 +248,14 @@ class Pi0(_model.BaseModel):
             tmask = tactile_mask if tactile_mask is not None else jnp.ones(tactile.shape[0], dtype=jnp.bool_)
             input_mask.append(einops.repeat(tmask, "b -> b s", s=tt.shape[1]))
             ar_mask += [False] * tt.shape[1]
+            if self.tactile_state_token:
+                q = self._state_distribution(self._event_logits(tt))
+                if state_target is not None and state_teacher is not None:
+                    q = jnp.where(state_teacher[..., None], state_target, q)
+                st = self.tactile_state_embed(q.astype(jnp.float32))[:, None, :].astype(tt.dtype)
+                tokens.append(st)
+                input_mask.append(tmask[:, None])
+                ar_mask += [False]
         it_tokens, it_mask, it_ar = imgtext[0], imgtext[1], imgtext[2]
         tokens += it_tokens
         input_mask += it_mask
@@ -301,12 +334,28 @@ class Pi0(_model.BaseModel):
         # Image+language and the action suffix do not depend on the tactile input, so build them once and reuse them
         # for both the real and (optionally) the negative tactile forward passes. Vision feature noise/mask is applied
         # here, once, so the real/negative passes differ *only* in the tactile tokens.
-        imgtext = self._embed_images_text(observation, train=train, rng=vision_rng, contact_gate=observation.contact)
+        state_target = state_teacher = None
+        vision_gate = observation.contact
+        if self.tactile_state_token and observation.tactile_event is not None:
+            y = observation.tactile_event.astype(jnp.float32)
+            known = y >= 0
+            k = max(2, self.tactile_event_classes)
+            cls = jnp.clip(jnp.round(y), 0, k - 1).astype(jnp.int32)
+            state_target = jax.nn.one_hot(cls, k)
+            teacher_rng, vision_rng = jax.random.split(vision_rng)
+            state_teacher = known & (jax.random.uniform(teacher_rng, y.shape) < self.tactile_state_teacher) if train else None
+            if train and self.tactile_state_vision_noise_classes:
+                in_cls = jnp.zeros(y.shape, jnp.bool_)
+                for c in self.tactile_state_vision_noise_classes:
+                    in_cls = in_cls | (cls == c)
+                vision_gate = (known & in_cls).astype(jnp.float32)
+        imgtext = self._embed_images_text(observation, train=train, rng=vision_rng, contact_gate=vision_gate)
         suffix_tokens, suffix_mask, suffix_ar_mask, adarms_cond = self.embed_suffix(observation, x_t, time)
 
-        def _flow_loss(tactile):
+        def _flow_loss(tactile, with_state=True):
             prefix_tokens, prefix_mask, prefix_ar_mask = self._assemble_prefix(
-                imgtext, tactile, observation.tactile_mask
+                imgtext, tactile, observation.tactile_mask,
+                state_target=state_target if with_state else None, state_teacher=state_teacher if with_state else None,
             )
             input_mask = jnp.concatenate([prefix_mask, suffix_mask], axis=1)
             ar_mask = jnp.concatenate([prefix_ar_mask, suffix_ar_mask], axis=0)
@@ -338,7 +387,7 @@ class Pi0(_model.BaseModel):
         # gap scales with how different the negative actually is, so a coincidentally-similar negative contributes ~0.
         if self.tactile_margin_weight > 0.0:
             neg_tactile = self._tactile_negatives(observation.tactile)
-            wrong_chunked = _flow_loss(neg_tactile)
+            wrong_chunked = _flow_loss(neg_tactile, with_state=False)
             loss_real = jnp.mean(chunked_loss, axis=-1)  # [*b]
             loss_wrong = jnp.mean(wrong_chunked, axis=-1)  # [*b]
             pooled_real = jnp.mean(observation.tactile.astype(jnp.float32), axis=1)  # [*b, d]
@@ -358,10 +407,9 @@ class Pi0(_model.BaseModel):
 
         # (3) Tactile event head: BCE on pooled projected tactile tokens (labels < 0 are unknown and masked).
         if self.tactile_event_weight > 0.0 and observation.tactile_event is not None:
-            pooled = jnp.mean(self._tactile_tokens(observation.tactile).astype(jnp.float32), axis=1)  # [*b, e]
             # unit-norm input + temperature keeps this loss's gradient norm comparable to the fine-tuning flow loss
             # (the projected tokens are large; raw inputs made the global-norm clip shrink the flow gradients)
-            logits = self.tactile_event_head(_l2_normalize(pooled)) / self.tactile_event_temp  # [*b, 1 or K]
+            logits = self._event_logits(self._tactile_tokens(observation.tactile))  # [*b, 1 or K]
             y = observation.tactile_event.astype(jnp.float32)
             known = (y >= 0).astype(jnp.float32) * tmask
             if self.tactile_event_classes <= 1:

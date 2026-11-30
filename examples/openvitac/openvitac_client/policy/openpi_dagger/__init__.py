@@ -161,6 +161,14 @@ class Policy(OpenPiPolicy):
     def eval(self, task, observation):
         diag = self.plugin.diag(task)
         reason = self.plugin.trigger(task, diag)
+        if getattr(self.plugin, "flush_actions", False):
+            # the plugin moved the robot (unrecorded perturbation): predictions made before it are stale
+            self.plugin.flush_actions = False
+            self._action_chunk, self._chunk_step = None, 0
+            self._action_predictions.clear()
+            diag = self.plugin.diag(task)
+            task._update_render()
+            observation = task._get_observations()
         if reason is not None and self._n_interventions < self.max_interventions and not task.eval_success:
             self._recover(task, reason)
             self._meta["success"] = bool(task.eval_success)

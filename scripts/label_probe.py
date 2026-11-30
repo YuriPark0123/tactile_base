@@ -56,7 +56,25 @@ def chip_labels(d: dict) -> dict[str, np.ndarray]:
             "slip_open": (held & (d["grip_open"] > 0.0002)).astype(int)}
 
 
+def gear_labels(d: dict) -> dict[str, np.ndarray]:
+    """gear_assembly contact states. Held = left finger (state[:, 7]) closed on the gear (~0.0106 m; 0 = closed on
+    nothing, 0.039 = open, 0.02 = reset). Near the shaft = red gear within 6 mm of the shaft axis. Blocked = 2.5-10 mm
+    above the assembly height (teeth on teeth), seated = < 2 mm; 2-2.5 mm is left unknown."""
+    g = d["state"][:, 7]
+    held = (g > 0.005) & (g < 0.016)
+    dz, xy = d["red_rel"][:, 2], d["red_xy"]
+    near = xy < 0.006
+    blocked = held & near & (dz > 0.0025) & (dz < 0.010)
+    seated = held & near & (dz < 0.002)
+    between = held & near & (dz >= 0.002) & (dz <= 0.0025)
+    contact = np.select([~held, blocked, seated, between], [0, 2, 3, -1], default=1)
+    bvs = np.where(blocked, 1, np.where(seated, 0, -1))
+    return {"contact": contact, "blocked_vs_seated": bvs}
+
+
 LABELERS = {
+    "gear_assembly": (gear_labels, ("state", "red_rel", "red_xy"),
+                      {"contact": ["not_held", "held_in_air", "held_blocked", "held_seated"]}),
     "insert_USB": (usb_labels, ("rel_xyz", "xy_err", "tilt_deg"), {"phase": ["free", "rim_misaligned", "sliding_in", "inserted"]}),
     "grasp_chip": (chip_labels, ("held", "gap", "over_plate", "strain_ratio", "grip_open"),
                    {"phase": ["not_held", "held_in_air", "held_on_plate", "released_on_plate"],

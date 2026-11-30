@@ -1215,8 +1215,14 @@ def _openvitac_dagger_config(
     dagger_repo: str | None = None,
     event_classes: int = 1,
     event_class_weights: tuple[float, ...] | None = None,
+    tactile_mode: str | None = "cls_pool2",
+    base_ckpt: str | None = None,
+    state_token: bool = False,
+    state_teacher: float = 0.5,
+    vision_noise_classes: tuple[int, ...] = (),
+    vision_mask_prob: float = 0.0,
 ):
-    base = _openvitac_config(name, task, tactile_mode="cls_pool2")
+    base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
     model = dataclasses.replace(
         base.model,
@@ -1224,8 +1230,11 @@ def _openvitac_dagger_config(
         tactile_event_pos_weight=event_pos_weight,
         tactile_event_classes=event_classes,
         tactile_event_class_weights=event_class_weights,
+        tactile_state_token=state_token,
+        tactile_state_teacher=state_teacher,
+        tactile_state_vision_noise_classes=vision_noise_classes,
     )
-    ckpt = _dagger_base_ckpt(task)
+    ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
     return dataclasses.replace(
         base,
@@ -1297,6 +1306,29 @@ _CONFIGS.append(_openvitac_dagger_config(
     tactile_event_weight=0.1, event_default=-1.0, event_classes=5,
     # not_held / held_in_air / held_on_plate / released_on_plate / held_squeezed (17 / 61 / 10 / 9 / 3 %)
     event_class_weights=(0.75, 0.40, 1.00, 1.02, 1.83)))
+
+# gear_assembly r5 (contact-state contrast, docs/dagger.md "r5"): r1+r2 (stationary frames cut) + r5 rollouts in one
+# dataset openvitac/gear_assembly_dagger_r5_gelsight, label tactile/event_v2_contact.npy (0 not held / 1 held in air /
+# 2 held, blocked on the teeth / 3 held, seated; -1 unknown). All four conditions use exactly the same data:
+#   dagger_r5          BC only (control: more data)
+#   vision_dagger_r5   vision-only pi0.5 from the pi05_vision base (control: no touch)
+#   dagger_event_r5    + 4-class tactile event head
+#   dagger_state_r5    + event head, action conditioned on the predicted contact state (one prefix token), and image
+#                      tokens dropped (p=0.5) on blocked/seated frames in training so the cameras cannot decide there
+_R5 = "openvitac/gear_assembly_dagger_r5_gelsight"
+_R5_W = (0.86, 0.43, 1.53, 1.18)  # inverse-sqrt class frequency (mean 1); refreshed from the converted labels
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_gear_assembly_dagger_r5", "gear_assembly", event_name="v2_contact", dagger_repo=_R5))
+_CONFIGS.append(_openvitac_dagger_config(
+    "pi05_vision_gear_assembly_dagger_r5", "gear_assembly", event_name="v2_contact", dagger_repo=_R5,
+    tactile_mode=None, base_ckpt="./checkpoints/pi05_vision_gear_assembly/baseline/19999"))
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_gear_assembly_dagger_event_r5", "gear_assembly", event_name="v2_contact", dagger_repo=_R5,
+    tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_R5_W))
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_gear_assembly_dagger_state_r5", "gear_assembly", event_name="v2_contact", dagger_repo=_R5,
+    tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_R5_W,
+    state_token=True, state_teacher=0.5, vision_noise_classes=(2, 3), vision_mask_prob=0.5))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 

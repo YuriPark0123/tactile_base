@@ -79,6 +79,17 @@ class Pi0Config(_model.BaseModelConfig):
     # < 0 = unknown and masked), e.g. insert_USB free / rim-misaligned / sliding-in / inserted.
     tactile_event_classes: int = 1
     tactile_event_class_weights: tuple[float, ...] | None = None  # optional per-class CE weights (len K)
+    # Contact-state-conditioned action (needs the event head): the head's predicted state distribution (softmax over K,
+    # or [1-p, p] for a binary event) is embedded as one extra prefix token the action expert attends to, so the action
+    # depends on touch through a low-dimensional contact state rather than raw tactile detail. During training a sample
+    # gets the ground-truth state instead (where known) with probability `tactile_state_teacher`. Inference always uses
+    # the prediction.
+    tactile_state_token: bool = False
+    tactile_state_teacher: float = 0.5
+    # Training only: add the vision feature noise/mask (vision_feature_noise_std / vision_feature_mask_prob) on frames
+    # whose (known) contact-state label is in these classes, so that in states the cameras barely separate (e.g. gear
+    # blocked vs seated) the action cannot fall back on vision. Empty = use observation.contact as before.
+    tactile_state_vision_noise_classes: tuple[int, ...] = ()
 
     def __post_init__(self):
         if self.max_token_len is None:
