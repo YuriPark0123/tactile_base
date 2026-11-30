@@ -75,6 +75,10 @@ class Pi0Config(_model.BaseModelConfig):
     tactile_event_weight: float = 0.0
     tactile_event_pos_weight: float = 1.0  # BCE weight of positive (event) frames, for class imbalance
     tactile_event_temp: float = 0.1  # logit = head(l2-normalized pooled tactile) / temp
+    # 1 = binary event (BCE above). K >= 2 = K-class contact state (softmax cross-entropy; the label is the class index,
+    # < 0 = unknown and masked), e.g. insert_USB free / rim-misaligned / sliding-in / inserted.
+    tactile_event_classes: int = 1
+    tactile_event_class_weights: tuple[float, ...] | None = None  # optional per-class CE weights (len K)
 
     def __post_init__(self):
         if self.max_token_len is None:

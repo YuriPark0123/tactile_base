@@ -270,3 +270,58 @@ python scripts/run_force_seeds.py --out eval_result/openpi_dagger/grasp_chip/r1 
   - `jam`은 "슬롯 축 8 mm 이내, 높이 3-14 mm" 같은 기하 조건이라 플러그가 닿지 않은 프레임도 포함됨.
 - empty_can `empty`는 구분은 되지만 (0.92) 캔을 들고 있을 때만 정의되고 양성이 87%라, 일반 DAgger가 이미 배운 정보와 겹치는 것으로 보임.
 - 다음 단계: 라벨을 촉각으로 관측 가능한 접촉 상태로 다시 정의하고, probe held-out AUROC로 먼저 걸러서 (평가 seed를 쓰지 않고) 학습할 라벨을 고름.
+
+## event 라벨 v2 (접촉 상태)
+
+`scripts/label_probe.py`: 원본 DAgger rollout에 기록된 privileged 상태로 학습 프레임마다 라벨을 다시 계산하고, 위의 held-out
+probe로 촉각만으로 얼마나 예측되는지 점수를 매김 (평가 seed는 쓰지 않음). `--save v2`로 `tactile/event_v2_<name>.npy`를 씀.
+HF `yrpark/openvitac-openvtla-data` commit `c3aaa447` (기존 라벨 파일은 그대로).
+
+insert_USB (기존 `jam` onset: AUROC 0.81, AP 0.16, 양성 2.8%). 기존 라벨은 전문가에게 넘겨진 첫 몇 프레임만 1이고 같은
+물리 상태의 다른 프레임은 0/−1이라 같은 촉각에 다른 라벨이 붙음.
+
+| 라벨 | 양성 | AUROC | AP |
+|---|---|---|---|
+| `v2_jam_dense`: 입구에서 어긋나 닿음 (플러그인 규칙을 모든 프레임에) | 8.0% | 0.89 | 0.74 |
+| `v2_phase` 0 비접촉 | 58% | 0.85 | 0.89 |
+| `v2_phase` 1 입구에서 어긋나 닿음 | 8.0% | 0.89 | 0.74 |
+| `v2_phase` 2 정렬된 채 삽입 중 | 23% | 0.79 | 0.47 |
+| `v2_phase` 3 삽입 완료 | 11% | 0.92 | 0.69 |
+
+grasp_chip (기존 `impact` onset: AUROC 0.87, AP 0.13, 양성 1.0%):
+
+| `v2_phase5` 클래스 | 양성 | AUROC | AP |
+|---|---|---|---|
+| 0 쥐지 않음 | 17% | 0.98 | 0.89 |
+| 1 쥐고 공중 | 61% | 0.91 | 0.91 |
+| 2 쥔 칩이 판에 닿음 | 10% | 0.81 | 0.53 |
+| 3 판 위에 놓음 | 9% | 0.94 | 0.91 |
+| 4 너무 세게 쥠 (변형률 > 파손 기준의 50%; r2만 기록됨) | 3% | 0.98 | 0.40 |
+
+모델: `Pi0Config.tactile_event_classes` (1 = 기존 BCE, K ≥ 2 = softmax CE, 라벨 = 클래스 번호, < 0 은 loss 제외),
+`tactile_event_class_weights` (클래스 빈도의 역제곱근, 평균 1). 시연 프레임은 라벨 없음 (−1). 나머지 설정 (λ 0.1, 5k step,
+50:50 혼합, base에서 시작)은 기존 `_dagger_event`와 같음.
+
+B200 학습:
+
+```bash
+cd tactile_base && git pull
+export HF_LEROBOT_HOME=/path/to/lerobot OPENPI_DATA_HOME=/path/to/openpi_cache
+TASK=insert_USB   # insert_USB | grasp_chip
+uv run huggingface-cli download yrpark/openvitac-openvtla-data --repo-type dataset \
+    --include "lerobot/openvitac/${TASK}_gelsight/*" "lerobot/openvitac/${TASK}_dagger_gelsight/*" \
+    --local-dir /tmp/ovt && rsync -a /tmp/ovt/lerobot/ $HF_LEROBOT_HOME/
+uv run huggingface-cli download yrpark/openvtla-$TASK --include "19999/params/*" "19999/assets/*" \
+    "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/openvtla_$TASK/baseline
+# insert_USB: 두 가지 (이진 dense / 4-클래스)
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_insert_USB_dagger_event_v2_jam --exp-name=r1 \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_insert_USB_dagger_event_v2_phase --exp-name=r1 \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+# grasp_chip: 5-클래스
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_grasp_chip_dagger_event_v2_phase5 --exp-name=r2 \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+```
+
+업로드: `uv run huggingface-cli upload yrpark/openvtla-<task>-dagger_event_v2_<label>-<r> checkpoints/<config>/<r>/4999 4999 --exclude "train_state/*"`
+(예: `yrpark/openvtla-insert_USB-dagger_event_v2_jam-r1`).

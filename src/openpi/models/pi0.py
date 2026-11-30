@@ -141,13 +141,17 @@ class Pi0(_model.BaseModel):
         self.tactile_event_weight = config.tactile_event_weight
         self.tactile_event_pos_weight = config.tactile_event_pos_weight
         self.tactile_event_temp = config.tactile_event_temp
+        self.tactile_event_classes = int(config.tactile_event_classes)
+        self.tactile_event_class_weights = (
+            None if config.tactile_event_class_weights is None else tuple(float(w) for w in config.tactile_event_class_weights)
+        )
         if config.tactile_tokens > 0 and config.tactile_event_weight > 0.0:
             # name matches CheckpointWeightLoader's ".*tactile.*" missing-regex -> initialised fresh when fine-tuning
             # zero init: logit 0 at the start of fine-tuning, so the new head does not swamp the (small) flow loss
             # gradients of a pretrained model with large random logits
             self.tactile_event_head = nnx.Linear(
                 paligemma_config.width,
-                1,
+                1 if config.tactile_event_classes <= 1 else config.tactile_event_classes,
                 kernel_init=nnx.initializers.zeros_init(),
                 bias_init=nnx.initializers.zeros_init(),
                 rngs=rngs,
@@ -357,12 +361,20 @@ class Pi0(_model.BaseModel):
             pooled = jnp.mean(self._tactile_tokens(observation.tactile).astype(jnp.float32), axis=1)  # [*b, e]
             # unit-norm input + temperature keeps this loss's gradient norm comparable to the fine-tuning flow loss
             # (the projected tokens are large; raw inputs made the global-norm clip shrink the flow gradients)
-            logit = self.tactile_event_head(_l2_normalize(pooled))[..., 0] / self.tactile_event_temp  # [*b]
+            logits = self.tactile_event_head(_l2_normalize(pooled)) / self.tactile_event_temp  # [*b, 1 or K]
             y = observation.tactile_event.astype(jnp.float32)
             known = (y >= 0).astype(jnp.float32) * tmask
-            y = jnp.clip(y, 0.0, 1.0)
-            bce = self.tactile_event_pos_weight * y * jax.nn.softplus(-logit) + (1.0 - y) * jax.nn.softplus(logit)
-            extra = extra + self.tactile_event_weight * bce * known
+            if self.tactile_event_classes <= 1:
+                logit = logits[..., 0]
+                y = jnp.clip(y, 0.0, 1.0)
+                ev = self.tactile_event_pos_weight * y * jax.nn.softplus(-logit) + (1.0 - y) * jax.nn.softplus(logit)
+            else:
+                cls = jnp.clip(jnp.round(y), 0, self.tactile_event_classes - 1).astype(jnp.int32)
+                logp = jax.nn.log_softmax(logits, axis=-1)
+                ev = -jnp.take_along_axis(logp, cls[..., None], axis=-1)[..., 0]
+                if self.tactile_event_class_weights is not None:
+                    ev = ev * jnp.asarray(self.tactile_event_class_weights, jnp.float32)[cls]
+            extra = extra + self.tactile_event_weight * ev * known
 
         # Fold the per-sample auxiliary terms into the chunked loss so that jnp.mean(returned) == mean(base) +
         # sum of weighted aux means; keeps the [*b, ah] contract and needs no train-loop change.

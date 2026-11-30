@@ -1213,11 +1213,17 @@ def _openvitac_dagger_config(
     event_default: float = 0.0,
     dagger_weight: float = 1.0,
     dagger_repo: str | None = None,
+    event_classes: int = 1,
+    event_class_weights: tuple[float, ...] | None = None,
 ):
     base = _openvitac_config(name, task, tactile_mode="cls_pool2")
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
     model = dataclasses.replace(
-        base.model, tactile_event_weight=tactile_event_weight, tactile_event_pos_weight=event_pos_weight
+        base.model,
+        tactile_event_weight=tactile_event_weight,
+        tactile_event_pos_weight=event_pos_weight,
+        tactile_event_classes=event_classes,
+        tactile_event_class_weights=event_class_weights,
     )
     ckpt = _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1273,6 +1279,24 @@ for _suffix, _ev_weight in (("dagger_still", 0.0), ("dagger_event_still", 0.1)):
             dagger_repo="openvitac/gear_assembly_dagger_still_gelsight",
         )
     )
+
+# Event labels v2 (docs/dagger.md "event 라벨 v2"): contact states recomputed on every DAgger frame from the recorded
+# privileged diagnostics (scripts/label_probe.py --save v2 -> tactile/event_v2_<name>.npy), chosen by how well touch
+# alone predicts them (held-out linear probe on the frozen AnyTouch2 tokens). Multi-class labels use softmax CE with
+# inverse-sqrt-frequency class weights (mean 1); demo frames have no label (event_default -1, masked).
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_insert_USB_dagger_event_v2_jam", "insert_USB", event_name="v2_jam_dense",
+    tactile_event_weight=0.1, event_pos_weight=5.0, event_default=0.0))  # rim contact misaligned, on every frame
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_insert_USB_dagger_event_v2_phase", "insert_USB", event_name="v2_phase",
+    tactile_event_weight=0.1, event_default=-1.0, event_classes=4,
+    # free / rim_misaligned / sliding_in / inserted (58 / 8 / 23 / 11 %)
+    event_class_weights=(0.53, 1.42, 0.84, 1.21)))
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_grasp_chip_dagger_event_v2_phase5", "grasp_chip", event_name="v2_phase5",
+    tactile_event_weight=0.1, event_default=-1.0, event_classes=5,
+    # not_held / held_in_air / held_on_plate / released_on_plate / held_squeezed (17 / 61 / 10 / 9 / 3 %)
+    event_class_weights=(0.75, 0.40, 1.00, 1.02, 1.83)))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
