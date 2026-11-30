@@ -58,15 +58,16 @@ def chip_labels(d: dict) -> dict[str, np.ndarray]:
 
 def gear_labels(d: dict) -> dict[str, np.ndarray]:
     """gear_assembly contact states. Held = left finger (state[:, 7]) closed on the gear (~0.0106 m; 0 = closed on
-    nothing, 0.039 = open, 0.02 = reset). Near the shaft = red gear within 6 mm of the shaft axis. Blocked = 2.5-10 mm
-    above the assembly height (teeth on teeth), seated = < 2 mm; 2-2.5 mm is left unknown."""
+    nothing, 0.039 = open, 0.02 = reset). Near the shaft = red gear within 6 mm of the shaft axis. The held gear's height
+    above the assembly pose is bimodal (r5, before the turn): seated -1.5..3 mm (peak 2-2.5, these gears turn the pair),
+    blocked on the teeth 3.5..7 mm (peak 5-5.5). Seated = < 3 mm, blocked = 3.5-10 mm, 3-3.5 mm unknown."""
     g = d["state"][:, 7]
     held = (g > 0.005) & (g < 0.016)
     dz, xy = d["red_rel"][:, 2], d["red_xy"]
     near = xy < 0.006
-    blocked = held & near & (dz > 0.0025) & (dz < 0.010)
-    seated = held & near & (dz < 0.002)
-    between = held & near & (dz >= 0.002) & (dz <= 0.0025)
+    blocked = held & near & (dz > 0.0035) & (dz < 0.010)
+    seated = held & near & (dz < 0.003)
+    between = held & near & (dz >= 0.003) & (dz <= 0.0035)
     contact = np.select([~held, blocked, seated, between], [0, 2, 3, -1], default=1)
     bvs = np.where(blocked, 1, np.where(seated, 0, -1))
     return {"contact": contact, "blocked_vs_seated": bvs}

@@ -1342,7 +1342,7 @@ _V2 = {  # task: (dagger repo, label, classes, class weights)
     # no can held / holding the empty can / holding the heavy can
     "grasp_chip": ("openvitac/grasp_chip_dagger_gelsight", "v2_phase5", 5, (0.75, 0.40, 1.00, 1.02, 1.83)),
     "insert_USB": ("openvitac/insert_USB_dagger_gelsight", "v2_phase", 4, (0.53, 1.42, 0.84, 1.21)),
-    "gear_assembly": ("openvitac/gear_assembly_dagger_still_gelsight", "v2_contact", 4, (1.07, 0.66, 1.34, 0.93)),
+    "gear_assembly": ("openvitac/gear_assembly_dagger_still_gelsight", "v2_contact", 4, (1.03, 0.64, 1.47, 0.86)),
 }
 for _task, (_repo, _label, _k, _w) in _V2.items():
     _CONFIGS.append(_openvitac_dagger_config(
