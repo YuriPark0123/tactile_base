@@ -1330,6 +1330,35 @@ _CONFIGS.append(_openvitac_dagger_config(
     tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_R5_W,
     state_token=True, state_teacher=0.5, vision_noise_classes=(2, 3), vision_mask_prob=0.5))
 
+# Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
+# classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state
+# distribution enters the action expert as one prefix token (ground truth with p=0.5 in training). For each task:
+#   pi05_vision_<task>_dagger      vision-only control on the same data (from the pi05_vision base)
+#   openvtla_<task>_dagger_event_v2  v2 contact-state labels, event head only
+#   openvtla_<task>_dagger_state_v2  + contact-state token (no vision masking)
+# Class weights: inverse-sqrt class frequency of the label (mean 1). Demo frames have no label (-1).
+_V2 = {  # task: (dagger repo, label, classes, class weights)
+    "empty_can_selection": ("openvitac/empty_can_selection_dagger_gelsight", "v2_state", 3, (0.74, 0.62, 1.64)),
+    # no can held / holding the empty can / holding the heavy can
+    "grasp_chip": ("openvitac/grasp_chip_dagger_gelsight", "v2_phase5", 5, (0.75, 0.40, 1.00, 1.02, 1.83)),
+    "insert_USB": ("openvitac/insert_USB_dagger_gelsight", "v2_phase", 4, (0.53, 1.42, 0.84, 1.21)),
+    "gear_assembly": ("openvitac/gear_assembly_dagger_still_gelsight", "v2_contact", 4, (1.07, 0.66, 1.34, 0.93)),
+}
+for _task, (_repo, _label, _k, _w) in _V2.items():
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"pi05_vision_{_task}_dagger", _task, event_name=_label, dagger_repo=_repo, tactile_mode=None,
+        base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999"))
+    if _task in ("grasp_chip", "insert_USB"):  # their event-only v2 configs are defined above
+        pass
+    else:
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"openvtla_{_task}_dagger_event_v2", _task, event_name=_label, dagger_repo=_repo,
+            tactile_event_weight=0.1, event_default=-1.0, event_classes=_k, event_class_weights=_w))
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"openvtla_{_task}_dagger_state_v2", _task, event_name=_label, dagger_repo=_repo,
+        tactile_event_weight=0.1, event_default=-1.0, event_classes=_k, event_class_weights=_w,
+        state_token=True, state_teacher=0.5))
+
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
 

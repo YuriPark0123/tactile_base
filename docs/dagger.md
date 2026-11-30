@@ -325,3 +325,61 @@ XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_grasp_chip_
 
 업로드: `uv run huggingface-cli upload yrpark/openvtla-<task>-dagger_event_v2_<label>-<r> checkpoints/<config>/<r>/4999 4999 --exclude "train_state/*"`
 (예: `yrpark/openvtla-insert_USB-dagger_event_v2_jam-r1`).
+
+## 접촉 상태 토큰 (contact-state-conditioned action)
+
+목표: 촉각을 강제로 민감하게 만들지 않고 (초기 margin/정렬/시각 잡음 손실은 행동을 흔들어 실패), 촉각이 필요한 판단에만
+저차원 경로로 들어가게 함.
+
+- event head가 **현재** 촉각 입력 (최근 4 프레임, stride 2의 AnyTouch2 특징)으로 **현재** 접촉 상태를 분류 (미래 촉각 예측 아님).
+- 예측한 상태 분포 (softmax, K 클래스)를 학습된 임베딩으로 prefix 토큰 1개로 만들어 행동 모델에 입력
+  (`Pi0Config.tactile_state_token`). 학습 때는 라벨이 있는 프레임에서 확률 0.5로 정답 상태를 넣음
+  (`tactile_state_teacher`), 추론은 항상 예측. 임베딩은 0으로 시작 (fine-tune 시작점 = 기존 모델).
+- 상태 분류 손실은 기존 event head와 같음 (softmax CE, λ 0.1, 클래스 빈도 역제곱근 가중치). 시연 프레임은 라벨 없음 (−1).
+- 시각 마스킹은 끔 (`tactile_state_vision_noise_classes` 비움).
+
+| task | 라벨 (HF `tactile/event_<라벨>.npy`) | 클래스 | 촉각 probe AUROC |
+|---|---|---|---|
+| empty_can_selection | `v2_state` | 캔 안 듦 / 빈 캔 듦 / 무거운 캔 듦 | 0.96 / 0.92 / 0.88 |
+| grasp_chip | `v2_phase5` | 쥐지 않음 / 쥐고 공중 / 쥔 칩이 판에 닿음 / 판 위에 놓음 / 너무 세게 쥠 | 0.98 / 0.91 / 0.81 / 0.94 / 0.98 |
+| insert_USB | `v2_phase` | 비접촉 / 입구에 어긋나 닿음 / 정렬된 채 삽입 중 / 삽입 완료 | 0.85 / 0.89 / 0.79 / 0.92 |
+| gear_assembly (still) | `v2_contact` | 쥐지 않음 / 쥐고 공중 / 쥐고 막힘 / 쥐고 안착 | 0.99 / 0.87 / 0.89 / 0.90 |
+
+같은 DAgger 데이터로 비교하는 조건 (task별):
+
+| config | 내용 |
+|---|---|
+| `openvtla_<task>_dagger` | 행동 모방만 (기존) |
+| `pi05_vision_<task>_dagger` | vision-only, `pi05_vision_<task>` base에서 시작 (대조군) |
+| `openvtla_<task>_dagger_event_v2` (USB: `_event_v2_phase`, chip: `_event_v2_phase5`) | v2 라벨, event head만 |
+| `openvtla_<task>_dagger_state_v2` | + 접촉 상태 토큰 (제안 방법) |
+
+데이터: can `empty_can_selection_dagger_gelsight` (r1+r2), chip `grasp_chip_dagger_gelsight` (r1+r2), USB
+`insert_USB_dagger_gelsight` (r1), gear `gear_assembly_dagger_still_gelsight` (r1+r2, 정지 프레임 제거). 우선순위:
+empty_can, grasp_chip (카메라로 안 보이는 판단), 그다음 insert_USB. gear는 막힘/안착이 손목 카메라로도 구분돼서
+(AUROC 0.96, 촉각 0.91) 촉각 주장의 근거로는 약함.
+
+B200 학습 (repo 루트에서):
+
+```bash
+cd tactile_base && git pull
+export HF_LEROBOT_HOME=/path/to/lerobot OPENPI_DATA_HOME=/path/to/openpi_cache
+TASK=empty_can_selection; R=r2       # empty_can_selection r2 | grasp_chip r2 | insert_USB r1 | gear_assembly r3
+DATA=${TASK}_dagger_gelsight; [ $TASK = gear_assembly ] && DATA=gear_assembly_dagger_still_gelsight
+uv run huggingface-cli download yrpark/openvitac-openvtla-data --repo-type dataset \
+    --include "lerobot/openvitac/${TASK}_gelsight/*" "lerobot/openvitac/${DATA}/*" \
+    --local-dir /tmp/ovt && rsync -a /tmp/ovt/lerobot/ $HF_LEROBOT_HOME/
+uv run huggingface-cli download yrpark/openvtla-$TASK --include "19999/params/*" "19999/assets/*" \
+    "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/openvtla_$TASK/baseline
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_${TASK}_dagger_state_v2 --exp-name=$R \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+# vision-only 대조군 (pi05_vision base 필요)
+uv run huggingface-cli download yrpark/pi05-vision-$TASK --include "19999/params/*" "19999/assets/*" \
+    "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/pi05_vision_$TASK/baseline
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py pi05_vision_${TASK}_dagger --exp-name=$R \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+```
+
+학습 편차를 보려면 같은 config를 `--seed 43`으로 한 번 더 (`--exp-name=${R}_s43`). 업로드:
+`yrpark/openvtla-<task>-dagger_state_v2-<r>` (`4999`, `--exclude "train_state/*"`).
+평가 (3090): 새 seed 11000-11099로 100회, 지표는 성공률 + 판단 정확도 (empty_can: 올바른 캔 선택 비율) + 촉각 교체 테스트.
