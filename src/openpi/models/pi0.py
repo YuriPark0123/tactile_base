@@ -44,6 +44,18 @@ def make_attn_mask(input_mask, mask_ar):
     return jnp.logical_and(attn_mask, valid_mask)
 
 
+class _StateEmbed(nnx.Module):
+    """Contact-state distribution [*b, K] -> token [*b, width]. Only a kernel (zero init): nnx.Linear(use_bias=False)
+    keeps a `bias: None` entry in the parameter tree, which checkpoints do not store, so Model.load failed on it.
+    Parameter path tactile_state_embed/kernel [K, width], the same as the checkpoints trained with nnx.Linear."""
+
+    def __init__(self, k: int, width: int):
+        self.kernel = nnx.Param(jnp.zeros((k, width), jnp.float32))
+
+    def __call__(self, q):
+        return q @ self.kernel.value
+
+
 def _l2_normalize(x: at.Float[at.Array, "b d"], eps: float = 1e-6):
     # eps *inside* the rsqrt keeps the gradient finite when a row is (near) zero, unlike x / (norm(x) + eps).
     return x * jax.lax.rsqrt(jnp.sum(jnp.square(x), axis=-1, keepdims=True) + eps)
@@ -161,13 +173,7 @@ class Pi0(_model.BaseModel):
         self.tactile_state_vision_noise_classes = tuple(int(c) for c in config.tactile_state_vision_noise_classes)
         if self.tactile_state_token:
             # zero init: the extra token starts as a zero vector (the fine-tune starts close to the base model)
-            self.tactile_state_embed = nnx.Linear(
-                max(2, config.tactile_event_classes),
-                paligemma_config.width,
-                use_bias=False,
-                kernel_init=nnx.initializers.zeros_init(),
-                rngs=rngs,
-            )
+            self.tactile_state_embed = _StateEmbed(max(2, config.tactile_event_classes), paligemma_config.width)
 
         # This attribute gets automatically set by model.train() and model.eval().
         self.deterministic = True
