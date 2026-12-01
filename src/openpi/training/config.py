@@ -1316,7 +1316,7 @@ _CONFIGS.append(_openvitac_dagger_config(
 #   dagger_state_r5    + event head, action conditioned on the predicted contact state (one prefix token), and image
 #                      tokens dropped (p=0.5) on blocked/seated frames in training so the cameras cannot decide there
 _R5 = "openvitac/gear_assembly_dagger_r5_gelsight"
-_R5_W = (0.86, 0.43, 1.53, 1.18)  # inverse-sqrt class frequency (mean 1); refreshed from the converted labels
+_R5_W = (1.43, 1.04, 0.67, 0.87)  # inverse-sqrt class frequency (mean 1) of the converted r5 labels (10 / 19 / 45 / 27 %)
 _CONFIGS.append(_openvitac_dagger_config(
     "openvtla_gear_assembly_dagger_r5", "gear_assembly", event_name="v2_contact", dagger_repo=_R5))
 _CONFIGS.append(_openvitac_dagger_config(
