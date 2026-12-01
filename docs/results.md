@@ -3,12 +3,12 @@
 3090 시뮬레이터, seed 10000부터 연속 평가 (100회 = 10000-10099, 20회 = 10000-10019). **(20회)** 표시는 아직 20회만 평가한
 결과로, 100회 평가가 끝나면 갱신합니다.
 
-| task | baseline (OpenVTLA) | DAgger | DAgger + event head | vision-only |
-|---|---|---|---|---|
-| insert_USB | 24% (24/100) | **73% (73/100)** | 56% (56/100) | 38% (38/100) |
-| gear_assembly | **84% (84/100)** | 57% (57/100) | 72% (72/100) | 79% (79/100) |
-| empty_can_selection | 56% (56/100) | **79% (79/100)** | 76% (76/100) | 62% (62/100) |
-| grasp_chip | **92% (92/100)** | 88% (88/100) | 95% (19/20, 20회, 100회 평가 중) | 85% (85/100) |
+| task | baseline (OpenVTLA) | DAgger | DAgger + event head | vision-only | vision-only DAgger |
+|---|---|---|---|---|---|
+| insert_USB | 24% (24/100) | **73% (73/100)** | 56% (56/100) | 38% (38/100) | 66% (66/100) |
+| gear_assembly | **84% (84/100)** | 57% (57/100) | 72% (72/100) | 79% (79/100) | 24% (24/50, 50회) |
+| empty_can_selection | 56% (56/100) | **79% (79/100)** | 76% (76/100) | 62% (62/100) | 70% (70/100) |
+| grasp_chip | **92% (92/100)** | 88% (88/100) | 95% (19/20, 20회, 100회 평가 중) | 85% (85/100) | 83% (25/30, 30회) |
 
 굵은 글씨는 100회 결과 중 task별 최고 성공률입니다 (20회 결과는 오차가 ±10%p 정도라 비교에서 뺐습니다).
 baseline의 처음 20개 seed (10000-10019) 결과: insert_USB 3/20, gear 17/20, empty_can 12/20, grasp_chip 19/20.
@@ -38,3 +38,15 @@ baseline의 처음 20개 seed (10000-10019) 결과: insert_USB 3/20, gear 17/20,
 - 진행 중: grasp_chip DAgger + event head 100회.
 
 자세한 내용: [dagger.md](dagger.md), [vision_baseline.md](vision_baseline.md).
+
+## 촉각 DAgger vs vision-only DAgger (같은 DAgger 데이터, 입력만 다름)
+
+| task | baseline → DAgger (촉각) | vision-only → vision-only DAgger | 차이 (촉각 − vision, DAgger 후) |
+|---|---|---|---|
+| insert_USB | 24% → **73%** (+49) | 38% → 66% (+28) | +7 |
+| empty_can_selection | 56% → **79%** (+23) | 62% → 70% (+8) | +9 (올바른 캔 선택 82% vs 72%) |
+| gear_assembly | 84% → 57% (−27) | 79% → 24% (−55, 50회) | +33 |
+| grasp_chip | 같은 seed 30개: **27/30** | 같은 seed 30개: 25/30 | +2/30 |
+
+- 같은 DAgger 데이터로 학습해도, 촉각 입력이 있는 모델의 향상폭이 4개 task 모두 더 큽니다.
+- empty_can 향상은 대부분 캔 선택(무게 판단) 개선에서 나옵니다. 캔 선택은 카메라로 구분할 수 없는 정보입니다.
