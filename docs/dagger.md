@@ -204,6 +204,47 @@ history 특징은 원래 녹화 전체에서 계산한 그대로라 자른 프�
 `gear_assembly_dagger_gelsight`는 그대로): 15,118 → 11,788 프레임 (전문가 정지 프레임 3,330개 제거; 회복 구간 39개 + base 성공 5개 그대로, 라벨 1: 406, −1: 2,250), 끼운 자세의 정지 비율 39% → 17%; HF commit `968f888d35`. 학습 config `openvtla_gear_assembly_dagger_still`,
 `openvtla_gear_assembly_dagger_event_still`.
 
+### gear 데이터 선별: 잘못된 개입 제거 (2026-12-02)
+
+**문제:** r1/r2는 쥔 기어가 축 위 2.5–10 mm에서 10 step 동안 내려가지 않으면 개입했습니다. 그런데 개입 없이 성공한 rollout 5개를
+보면, 정상적으로 끼워지는 기어도 회전 전에 2.0–2.5 mm에서 멈춰 있습니다. 판정 하한 2.5 mm가 이 정상 정지 높이와 겹친 것입니다.
+
+**개입 시점 높이별 분류 (r1+r2 개입 57개):**
+
+| 개입 시점 높이 | 개입 | 회복 목표 도달 (기존 학습 데이터에 포함) | 전문가 프레임 |
+|---|---|---|---|
+| < 3.0 mm (정상 정지와 같은 높이) | 24 | 20 | 6,655 |
+| 3.0–3.5 mm (애매) | 10 | 9 | 2,787 |
+| ≥ 3.5 mm (실제 막힘; base 실패는 ~4.6 mm) | 23 | 10 | 4,436 |
+
+기존 학습 데이터의 회복 구간 39개 중 29개(74%)는 정상적으로 끼워지는 중에 개입한 것입니다. 이 구간들은 정상 상태에 "들어 올리기,
+다시 끼우기, wiggle"을 정답으로 붙여, 시연의 "그대로 회전"과 충돌합니다. DAgger 후 gear 성공률이 84%에서 57%로 떨어진 것의
+유력한 원인입니다.
+
+**선별 기준:** 개입 시점 높이 ≥ 3.5 mm이고 회복 목표에 도달한 rollout 10개, 그리고 개입 없이 성공한 rollout 5개만 남깁니다.
+
+- 데이터: `lerobot/openvitac/gear_assembly_dagger_sel_gelsight`. 4,551 프레임, 15개 구간. 정지 프레임은 still 데이터와 같은 기준
+  (`--still-keep 3 --still-joint-eps 5e-5`)으로 제거했습니다. 라벨은 `event_blocked`와 v2(`v2_contact`, 클래스 비율 17/56/7/20%)입니다.
+- 선별 목록: HF `raw/gear_assembly_dagger_r12_selection.json`.
+- config:
+  - `openvtla_gear_assembly_dagger_sel`: BC.
+  - `pi05_vision_gear_assembly_dagger_sel`: vision-only 대조군.
+  - `openvtla_gear_assembly_dagger_event_sel`: + 4-클래스 event head.
+  - 세 config 모두 시연:DAgger = 50:50, base에서 5k step입니다.
+
+B200:
+
+```bash
+huggingface-cli download yrpark/openvitac-openvtla-data --repo-type dataset --local-dir $HF_LEROBOT_HOME/.. \
+    --include "lerobot/openvitac/gear_assembly_gelsight/*" "lerobot/openvitac/gear_assembly_dagger_sel_gelsight/*"
+for CFG in openvtla_gear_assembly_dagger_sel openvtla_gear_assembly_dagger_event_sel pi05_vision_gear_assembly_dagger_sel; do
+  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 --overwrite
+done
+```
+
+HF 모델 이름은 `openvtla-gear_assembly-dagger_sel-r1`, `openvtla-gear_assembly-dagger_event_sel-r1`,
+`pi05-vision-gear_assembly-dagger_sel-r1`로 올리면 3090 평가 큐가 자동으로 평가합니다.
+
 ## empty_can_selection
 
 - base `yrpark/openvtla-empty_can_selection`: 12/20. 실패 8개 모두 무게 오판: 빈 캔(환타)을 들어 보고 무겁다고 내려놓은

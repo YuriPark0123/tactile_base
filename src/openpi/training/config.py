@@ -1330,6 +1330,22 @@ _CONFIGS.append(_openvitac_dagger_config(
     tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_R5_W,
     state_token=True, state_teacher=0.5, vision_noise_classes=(2, 3), vision_mask_prob=0.5))
 
+# gear_assembly r1+r2 with false takeovers removed (docs/dagger.md "gear 데이터 선별"): r1/r2 took over whenever the
+# held gear paused 2.5-10 mm above the shaft, but a normally seating gear plateaus at 2.0-2.5 mm before the turn, so
+# 29 of the 39 recovery segments started from a normal seating pause (takeover height < 3.5 mm) and taught lift /
+# re-insert / wiggle in a normal state. Kept: the 10 recoveries that started truly blocked (>= 3.5 mm) + the 5
+# policy-only successes (4,551 frames).
+_SEL = "openvitac/gear_assembly_dagger_sel_gelsight"
+_SEL_W = (0.98, 0.55, 1.55, 0.92)  # inverse-sqrt class frequency (mean 1) of its v2_contact labels (17 / 56 / 7 / 20 %)
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_gear_assembly_dagger_sel", "gear_assembly", event_name="v2_contact", dagger_repo=_SEL))
+_CONFIGS.append(_openvitac_dagger_config(
+    "pi05_vision_gear_assembly_dagger_sel", "gear_assembly", event_name="v2_contact", dagger_repo=_SEL,
+    tactile_mode=None, base_ckpt="./checkpoints/pi05_vision_gear_assembly/baseline/19999"))
+_CONFIGS.append(_openvitac_dagger_config(
+    "openvtla_gear_assembly_dagger_event_sel", "gear_assembly", event_name="v2_contact", dagger_repo=_SEL,
+    tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_SEL_W))
+
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state
 # distribution enters the action expert as one prefix token (ground truth with p=0.5 in training). For each task:
