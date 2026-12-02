@@ -171,6 +171,8 @@ class Pi0(_model.BaseModel):
         self.tactile_state_token = bool(config.tactile_state_token) and config.tactile_tokens > 0 and config.tactile_event_weight > 0.0
         self.tactile_state_teacher = float(config.tactile_state_teacher)
         self.tactile_state_vision_noise_classes = tuple(int(c) for c in config.tactile_state_vision_noise_classes)
+        self.vision_view_drop_prob = float(config.vision_view_drop_prob)
+        self.vision_view_drop_views = tuple(config.vision_view_drop_views)
         if self.tactile_state_token:
             # zero init: the extra token starts as a zero vector (the fine-tune starts close to the base model)
             self.tactile_state_embed = _StateEmbed(max(2, config.tactile_event_classes), paligemma_config.width)
@@ -201,6 +203,10 @@ class Pi0(_model.BaseModel):
         view_pooled = {}  # clean (pre-aug) per-view pooled image embedding, for the tactile<->eef-view alignment loss
         img_names = list(obs.images)
         aug = train and rng is not None and (self.vision_feature_noise_std > 0 or self.vision_feature_mask_prob > 0)
+        view_drop = train and rng is not None and self.vision_view_drop_prob > 0
+        if view_drop:
+            rng, view_rng = jax.random.split(rng)
+            view_rngs = jax.random.split(view_rng, max(len(img_names), 1))
         rngs = jax.random.split(rng, 2 * max(len(img_names), 1)) if aug else None
         for idx, name in enumerate(img_names):
             image_tokens, _ = self.PaliGemma.img(obs.images[name], train=False)
@@ -219,6 +225,10 @@ class Pi0(_model.BaseModel):
                     thr = drop if contact_gate is None else drop * contact_gate[:, None]  # [b, 1]
                     keep = jax.random.uniform(rngs[2 * idx + 1], imask.shape) >= thr
                     imask = jnp.logical_and(imask, keep)
+            if view_drop and (not self.vision_view_drop_views or name in self.vision_view_drop_views):
+                gate = jnp.ones(imask.shape[0]) if contact_gate is None else contact_gate
+                drop = jax.random.uniform(view_rngs[idx], (imask.shape[0],)) < self.vision_view_drop_prob * gate
+                imask = jnp.logical_and(imask, ~drop[:, None])
             tokens.append(image_tokens)
             input_mask.append(imask)
             ar_mask += [False] * image_tokens.shape[1]

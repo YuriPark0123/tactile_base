@@ -226,6 +226,8 @@ class Attention(nn.Module):
         masked_logits = jnp.where(attn_mask[:, :, None, :, :], logits, big_neg)
 
         probs = jax.nn.softmax(masked_logits, axis=-1).astype(dtype)
+        if ATTN_HOOK is not None:  # diagnostics only (scripts/tactile_reliance.py); traced in when set before jit
+            jax.debug.callback(ATTN_HOOK, jnp.mean(probs.astype(jnp.float32), axis=(1, 2)))
 
         encoded = jnp.einsum("BKGTS,BSKH->BTKGH", probs, v)
         encoded = einops.rearrange(encoded, "B T K G H -> B T (K G) H")
@@ -419,6 +421,11 @@ class Module(nn.Module):
             jnp.zeros((1, len(self.configs), len(self.configs)), dtype=bool),
             adarms_cond=[jnp.zeros((1, c.width)) if u else None for u, c in zip(use_adarms, self.configs, strict=True)],
         )
+
+
+# Diagnostics hook: when set (before tracing), every attention layer calls ATTN_HOOK(probs) on the host with the
+# head-averaged attention probabilities [B, T(queries), S(keys)] (scripts/tactile_reliance.py). None = no effect.
+ATTN_HOOK = None
 
 
 def _apply_rope(x, *, positions, max_wavelength=10_000):

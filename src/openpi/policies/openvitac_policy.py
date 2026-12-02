@@ -68,9 +68,27 @@ class OpenViTacInputs(transforms.DataTransformFn):
     # `event_default` (0 = no event; correct for the scripted demonstrations, which never jam). None -> no labels.
     event_cache: str | tuple[str | None, ...] | None = None
     event_default: float = 0.0
+    # Touch-based contact detector (scripts/fit_contact_probe.py; npz with mu, sd, w, b): when set, `contact` is 1 where
+    # the logistic detector on this frame's AnyTouch2 tokens says "in contact" (held / touching), else 0. Computed from
+    # the same features the policy gets, so it is defined for every frame of every dataset (training only).
+    contact_probe: str | None = None
+    # ...and only while the gripper is not open (finger position state[7] below this, m): the detector, fit on DAgger
+    # frames, also fires on the demos' open-gripper approach frames (grasp_chip demos: 99.7% "contact"), where the pads
+    # cannot be holding anything. The gripper opens to ~0.038-0.040 m in every task.
+    contact_gripper_open: float = 0.035
 
     _memmaps: ClassVar[dict] = {}
     _encoders: ClassVar[dict] = {}
+
+    def _probe_contact(self, tokens: np.ndarray) -> np.ndarray:
+        """tokens: [2, k, D] cls_pool2 tokens -> 1.0 if the contact detector fires, else 0.0."""
+        pr = self._memmaps.get(self.contact_probe)
+        if pr is None:
+            z = np.load(self.contact_probe)
+            pr = {k: np.asarray(z[k], np.float32) for k in ("mu", "sd", "w", "b")}
+            self._memmaps[self.contact_probe] = pr
+        f = np.asarray(tokens, np.float32).mean(axis=-2).reshape(-1)  # per-sensor mean -> [2 * D]
+        return np.float32(float(((f - pr["mu"]) / pr["sd"]) @ pr["w"] + pr["b"]) > 0.0)
 
     def _contact(self, data: dict) -> np.ndarray:
         """Per-sample contact score in [0,1]. Training reads the cached score; inference defaults to 1 (unused by the
@@ -142,7 +160,11 @@ class OpenViTacInputs(transforms.DataTransformFn):
             tokens = at2.select_tokens(self._features(data), self.tactile_mode)  # [2, k, 768]
             inputs["tactile"] = tokens.reshape(-1, tokens.shape[-1]).astype(np.float32)
             inputs["tactile_mask"] = np.True_
-            inputs["contact"] = self._contact(data)
+            if self.contact_probe:
+                closed = float(np.asarray(data["observation/state"])[7]) < self.contact_gripper_open
+                inputs["contact"] = np.float32(closed) * self._probe_contact(tokens)
+            else:
+                inputs["contact"] = self._contact(data)
             if self.event_cache is not None and "observation/tactile_index" in data:
                 inputs["tactile_event"] = self._event(data)
 

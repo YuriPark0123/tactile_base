@@ -389,6 +389,9 @@ class LeRobotOpenViTacDataConfig(DataConfigFactory):
     # Event label for datasets without an event file (the scripted demonstrations): 0 = "no event" (right for onset
     # failure events, which never happen in the demos), -1 = unknown/masked (needed for dense labels).
     event_default: float = 0.0
+    # Touch-based contact detector (src/openpi/tactile/contact_probes/<task>.npz) that sets the per-frame `contact`
+    # gate of the contact-only augmentations (Pi0Config.vision_view_drop_prob). None -> contact cache / always 1.
+    contact_probe: str | None = None
 
     @override
     def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
@@ -428,6 +431,7 @@ class LeRobotOpenViTacDataConfig(DataConfigFactory):
                     contact_cache=contact_cache,
                     event_cache=event_cache,
                     event_default=self.event_default,
+                    contact_probe=self.contact_probe,
                 )
             ],
             outputs=[openvitac_policy.OpenViTacOutputs()],
@@ -1203,6 +1207,9 @@ def _dagger_base_ckpt(task: str) -> str:
     return f"./checkpoints/openvtla_{task}/baseline/19999"
 
 
+CONTACT_PROBES = pathlib.Path(__file__).resolve().parents[1] / "tactile" / "contact_probes"
+
+
 def _openvitac_dagger_config(
     name: str,
     task: str,
@@ -1221,6 +1228,8 @@ def _openvitac_dagger_config(
     state_teacher: float = 0.5,
     vision_noise_classes: tuple[int, ...] = (),
     vision_mask_prob: float = 0.0,
+    view_drop_prob: float = 0.0,
+    view_drop_views: tuple[str, ...] = (),
 ):
     base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
@@ -1233,6 +1242,8 @@ def _openvitac_dagger_config(
         tactile_state_token=state_token,
         tactile_state_teacher=state_teacher,
         tactile_state_vision_noise_classes=vision_noise_classes,
+        vision_view_drop_prob=view_drop_prob,
+        vision_view_drop_views=view_drop_views,
     )
     ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1248,6 +1259,7 @@ def _openvitac_dagger_config(
             dataset_weights=(1.0, dagger_weight),
             event_name=event_name if tactile_event_weight > 0 else None,
             event_default=event_default,
+            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if view_drop_prob > 0 else None,
             assets=AssetsConfig(assets_dir=f"{ckpt}/assets", asset_id=demos),
         ),
         weight_loader=weight_loaders.CheckpointWeightLoader(f"{ckpt}/params"),
@@ -1345,6 +1357,20 @@ _CONFIGS.append(_openvitac_dagger_config(
 _CONFIGS.append(_openvitac_dagger_config(
     "openvtla_gear_assembly_dagger_event_sel", "gear_assembly", event_name="v2_contact", dagger_repo=_SEL,
     tactile_event_weight=0.1, event_default=-1.0, event_classes=4, event_class_weights=_SEL_W))
+
+# Contact-gated camera dropout (docs/dagger.md "접촉 구간 카메라 차단"): same data, base checkpoint and steps as the plain
+# DAgger model (`openvtla_<task>_dagger`, gear: `_dagger_sel`); the only change is that on frames the touch contact
+# detector (src/openpi/tactile/contact_probes/<task>.npz) marks as in contact, a camera is removed from the input as a
+# whole with probability p (per sample and camera), so the action must also be decidable from touch. No extra loss;
+# inference unchanged. `_vdrop`: both cameras, p=0.3; `_vdrop_wrist` / `_vdrop_head`: only that camera, p=0.5.
+_HEAD, _WRIST = "base_0_rgb", "left_wrist_0_rgb"
+for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None),
+                     ("gear_assembly", _SEL)):
+    _pre = f"openvtla_{_task}_dagger" + ("_sel" if _task == "gear_assembly" else "")
+    for _suf, _p, _views in (("vdrop", 0.3, ()), ("vdrop_wrist", 0.5, (_WRIST,)), ("vdrop_head", 0.5, (_HEAD,))):
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"{_pre}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+            view_drop_prob=_p, view_drop_views=_views))
 
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state

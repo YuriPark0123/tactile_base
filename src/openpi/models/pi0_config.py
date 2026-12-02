@@ -90,6 +90,12 @@ class Pi0Config(_model.BaseModelConfig):
     # whose (known) contact-state label is in these classes, so that in states the cameras barely separate (e.g. gear
     # blocked vs seated) the action cannot fall back on vision. Empty = use observation.contact as before.
     tactile_state_vision_noise_classes: tuple[int, ...] = ()
+    # Contact-gated camera dropout (training only): on frames in contact (observation.contact, e.g. from the touch
+    # contact detector), each camera in `vision_view_drop_views` (empty = all) is removed from the input as a whole with
+    # probability `vision_view_drop_prob`, independently per sample and camera, so that in contact the action has to be
+    # decided from touch when that camera is missing. Inference is unchanged (all cameras).
+    vision_view_drop_prob: float = 0.0
+    vision_view_drop_views: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.max_token_len is None:

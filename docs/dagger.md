@@ -463,6 +463,69 @@ uv run huggingface-cli download yrpark/openvtla-$TASK --include "19999/params/*"
     "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/openvtla_$TASK/baseline
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_${TASK}_dagger_state_v2 --exp-name=$R \
     --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+## 접촉 구간 카메라 차단 (contact-gated view dropout)
+
+**목적:** 데이터를 늘리지 않고 학습 방식만 바꿔, 접촉 구간에서 행동이 촉각을 쓰도록 만드는 것입니다.
+
+**동기:** 지금 모델들은 행동을 거의 카메라로 정합니다(아래 진단). 그래서 촉각 보조 loss(event head, 접촉 상태 토큰)는 촉각 표현을
+다듬어도 행동에는 거의 반영되지 않았습니다.
+
+**방법:**
+- 접촉 프레임에서 카메라 화면 하나를 통째로 확률 p로 입력에서 뺍니다. 샘플마다, 카메라마다 독립적으로 정합니다.
+- 그 순간에는 행동을 촉각으로 정할 수밖에 없습니다.
+- 다른 loss는 없고, 추론은 그대로(카메라 모두 사용)입니다.
+- 데이터, 시작 체크포인트, step 수는 일반 DAgger와 같아서 "학습 방식만 다른" 비교가 됩니다.
+- vision-only 모델에는 원리상 적용할 수 없는 촉각 전용 방법입니다.
+
+**접촉 판정:** 그리퍼가 열려 있지 않고(손가락 위치 < 35 mm) 촉각 접촉 판별기가 접촉이라고 할 때 접촉으로 봅니다.
+- 판별기: AnyTouch2 토큰(cls_pool2, 센서별 평균)에 대한 로지스틱 회귀입니다. DAgger 프레임의 v2 라벨로 학습했고(class 0 = 쥐지 않음 / free,
+  나머지 = 접촉), `src/openpi/tactile/contact_probes/<task>.npz`에 있습니다. 만드는 스크립트는 `scripts/fit_contact_probe.py`입니다.
+- held-out AUROC: empty_can 0.92, gear 0.97, grasp_chip 0.97, insert_USB 0.88 (USB의 "접촉" = 플러그가 슬롯 입구에 닿음).
+- 그리퍼 조건을 넣은 이유: 판별기만 쓰면 grasp_chip 시연의 그리퍼가 열린 접근 구간까지 접촉으로 잡혔습니다(시연 프레임 99.7%).
+  조건을 넣은 뒤 grasp_chip 접촉 비율은 시연 65%, DAgger 74%이고, 시연에서는 그리퍼가 닫히는 프레임부터 접촉이 됩니다.
+- 기존 `contact_cache`(접촉 점수 파일)는 어느 데이터셋에도 없어서, 예전 margin 실험의 "접촉 게이트"는 실제로는 항상 1이었습니다.
+
+**config** (`_vdrop`: 두 카메라, p=0.3; `_vdrop_wrist` / `_vdrop_head`: 그 카메라만, p=0.5):
+
+| task | 비교 대상 (같은 데이터) | 추천 학습 |
+|---|---|---|
+| empty_can_selection | `openvtla_empty_can_selection_dagger` (79%) | `openvtla_empty_can_selection_dagger_vdrop`, `openvtla_empty_can_selection_dagger_vdrop_wrist` |
+| gear_assembly (선별 데이터) | `openvtla_gear_assembly_dagger_sel` | `openvtla_gear_assembly_dagger_sel_vdrop_head`, `openvtla_gear_assembly_dagger_sel_vdrop` |
+| insert_USB | `openvtla_insert_USB_dagger` (73%) | `openvtla_insert_USB_dagger_vdrop` |
+| grasp_chip | `openvtla_grasp_chip_dagger` (88%) | `openvtla_grasp_chip_dagger_vdrop` |
+
+- gear는 막힘/안착 구분에서 손목 카메라가 촉각보다 정확합니다(0.964 vs 0.906). 그래서 머리 카메라만 빼는 `_vdrop_head`를 먼저 돌립니다.
+
+B200 (데이터와 base 체크포인트는 일반 DAgger와 같음; 코드만 `git pull`):
+
+```bash
+for CFG in openvtla_empty_can_selection_dagger_vdrop openvtla_empty_can_selection_dagger_vdrop_wrist \
+           openvtla_gear_assembly_dagger_sel_vdrop_head openvtla_gear_assembly_dagger_sel_vdrop; do
+  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 --overwrite
+done
+# HF 이름: openvtla-<task>-<suffix>-r1 (예: openvtla-empty_can_selection-dagger_vdrop-r1,
+# openvtla-gear_assembly-dagger_sel_vdrop_head-r1) -> 3090 평가 큐가 자동 평가
+```
+
+### 촉각 사용 진단 (`scripts/tactile_reliance.py`)
+
+DAgger 프레임을 v2 접촉 상태별로 골라, 고정 노이즈로 행동 chunk를 샘플링하면서 두 가지를 잽니다.
+
+- **attention mass:** 행동 토큰의 attention(전 layer, head, flow step 평균)이 촉각 토큰, 카메라별 이미지 토큰, 텍스트(+상태),
+  행동 토큰에 가는 비율입니다.
+- **민감도:** 입력을 바꿨을 때 행동이 얼마나 변하는지(정규화된 행동의 평균 |Δ|)입니다.
+  - 촉각을 다른 접촉 클래스 프레임의 촉각으로 교체
+  - 카메라 전부 / 손목만 / 머리만 가림
+  - 기준값: 노이즈 seed만 바꿈 (이 값과 비슷하면 "영향 없음")
+- 접촉 상태에서 촉각 교체 효과가 기준값보다 크고 촉각 attention이 커질수록, 모델이 촉각을 쓰는 것입니다.
+- 학습 방식 비교(일반 DAgger vs `_vdrop`)에서 성공률과 함께 메커니즘 근거로 씁니다.
+- 3090에서는 평가가 GPU를 쓰므로 CPU로 돌립니다 (모델당 약 30–40분).
+
+```bash
+JAX_PLATFORMS=cpu uv run scripts/tactile_reliance.py --config openvtla_empty_can_selection_dagger \
+    --data-config openvtla_empty_can_selection_dagger_state_v2 --ckpt <.../4999> --per-class 24 --out r.json
+```
+
 # vision-only 대조군 (pi05_vision base 필요)
 uv run huggingface-cli download yrpark/pi05-vision-$TASK --include "19999/params/*" "19999/assets/*" \
     "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/pi05_vision_$TASK/baseline
