@@ -235,8 +235,10 @@ history 특징은 원래 녹화 전체에서 계산한 그대로라 자른 프�
 B200:
 
 ```bash
-huggingface-cli download yrpark/openvitac-openvtla-data --repo-type dataset --local-dir $HF_LEROBOT_HOME/.. \
-    --include "lerobot/openvitac/gear_assembly_gelsight/*" "lerobot/openvitac/gear_assembly_dagger_sel_gelsight/*"
+uv run huggingface-cli download yrpark/openvitac-openvtla-data --repo-type dataset \
+    --include "lerobot/openvitac/gear_assembly_dagger_sel_gelsight/*" \
+    --local-dir /tmp/ovt && rsync -a /tmp/ovt/lerobot/ $HF_LEROBOT_HOME/
+# base 체크포인트 (openvtla_gear_assembly, pi05_vision_gear_assembly)는 위 공통 절차와 같음
 for CFG in openvtla_gear_assembly_dagger_sel openvtla_gear_assembly_dagger_event_sel pi05_vision_gear_assembly_dagger_sel; do
   XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 --overwrite
 done
