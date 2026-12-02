@@ -463,6 +463,17 @@ uv run huggingface-cli download yrpark/openvtla-$TASK --include "19999/params/*"
     "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/openvtla_$TASK/baseline
 XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py openvtla_${TASK}_dagger_state_v2 --exp-name=$R \
     --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+# vision-only 대조군 (pi05_vision base 필요)
+uv run huggingface-cli download yrpark/pi05-vision-$TASK --include "19999/params/*" "19999/assets/*" \
+    "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/pi05_vision_$TASK/baseline
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py pi05_vision_${TASK}_dagger --exp-name=$R \
+    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+```
+
+학습 편차를 보려면 같은 config를 `--seed 43`으로 한 번 더 (`--exp-name=${R}_s43`). 업로드:
+`yrpark/openvtla-<task>-dagger_state_v2-<r>` (`4999`, `--exclude "train_state/*"`).
+평가 (3090): 새 seed 11000-11099로 100회, 지표는 성공률 + 판단 정확도 (empty_can: 올바른 캔 선택 비율) + 촉각 교체 테스트.
+
 ## 접촉 구간 카메라 차단 (contact-gated view dropout)
 
 **목적:** 데이터를 늘리지 않고 학습 방식만 바꿔, 접촉 구간에서 행동이 촉각을 쓰도록 만드는 것입니다.
@@ -501,9 +512,10 @@ B200 (데이터와 base 체크포인트는 일반 DAgger와 같음; 코드만 `g
 ```bash
 for CFG in openvtla_empty_can_selection_dagger_vdrop openvtla_empty_can_selection_dagger_vdrop_wrist \
            openvtla_gear_assembly_dagger_sel_vdrop_head openvtla_gear_assembly_dagger_sel_vdrop; do
-  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 --overwrite
+  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 \
+      --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
 done
-# HF 이름: openvtla-<task>-<suffix>-r1 (예: openvtla-empty_can_selection-dagger_vdrop-r1,
+# 업로드 (4999, --exclude "train_state/*"), HF 이름: openvtla-<task>-<suffix>-r1 (예: openvtla-empty_can_selection-dagger_vdrop-r1,
 # openvtla-gear_assembly-dagger_sel_vdrop_head-r1) -> 3090 평가 큐가 자동 평가
 ```
 
@@ -526,13 +538,3 @@ JAX_PLATFORMS=cpu uv run scripts/tactile_reliance.py --config openvtla_empty_can
     --data-config openvtla_empty_can_selection_dagger_state_v2 --ckpt <.../4999> --per-class 24 --out r.json
 ```
 
-# vision-only 대조군 (pi05_vision base 필요)
-uv run huggingface-cli download yrpark/pi05-vision-$TASK --include "19999/params/*" "19999/assets/*" \
-    "19999/_CHECKPOINT_METADATA" --local-dir checkpoints/pi05_vision_$TASK/baseline
-XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py pi05_vision_${TASK}_dagger --exp-name=$R \
-    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
-```
-
-학습 편차를 보려면 같은 config를 `--seed 43`으로 한 번 더 (`--exp-name=${R}_s43`). 업로드:
-`yrpark/openvtla-<task>-dagger_state_v2-<r>` (`4999`, `--exclude "train_state/*"`).
-평가 (3090): 새 seed 11000-11099로 100회, 지표는 성공률 + 판단 정확도 (empty_can: 올바른 캔 선택 비율) + 촉각 교체 테스트.
