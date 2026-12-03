@@ -1230,6 +1230,8 @@ def _openvitac_dagger_config(
     vision_mask_prob: float = 0.0,
     view_drop_prob: float = 0.0,
     view_drop_views: tuple[str, ...] = (),
+    attn_floor_weight: float = 0.0,
+    attn_floor: float = 0.04,
 ):
     base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
@@ -1244,6 +1246,8 @@ def _openvitac_dagger_config(
         tactile_state_vision_noise_classes=vision_noise_classes,
         vision_view_drop_prob=view_drop_prob,
         vision_view_drop_views=view_drop_views,
+        tactile_attn_floor_weight=attn_floor_weight,
+        tactile_attn_floor=attn_floor,
     )
     ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1259,7 +1263,7 @@ def _openvitac_dagger_config(
             dataset_weights=(1.0, dagger_weight),
             event_name=event_name if tactile_event_weight > 0 else None,
             event_default=event_default,
-            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if view_drop_prob > 0 else None,
+            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if (view_drop_prob > 0 or attn_floor_weight > 0) else None,
             assets=AssetsConfig(assets_dir=f"{ckpt}/assets", asset_id=demos),
         ),
         weight_loader=weight_loaders.CheckpointWeightLoader(f"{ckpt}/params"),
@@ -1371,6 +1375,11 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
         _CONFIGS.append(_openvitac_dagger_config(
             f"{_pre}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
             view_drop_prob=_p, view_drop_views=_views))
+    # Tactile attention floor ("use touch a bit more", not "depend on it"): same data, cameras untouched; in contact,
+    # a hinge lifts the action tokens' attention share on touch to >= 4% (DAgger models sit at ~1%). Inference unchanged.
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"{_pre}_tacattn", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+        attn_floor_weight=1.0, attn_floor=0.04))
 
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state

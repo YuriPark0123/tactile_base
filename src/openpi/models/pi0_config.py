@@ -67,6 +67,13 @@ class Pi0Config(_model.BaseModelConfig):
     tactile_align_eef_view: str = "left_wrist_0_rgb"  # the wrist camera = where the eef is visible (positive)
     tactile_align_context_view: str = "base_0_rgb"  # head camera = same scene, non-eef region (hard negative)
 
+    # --- Tactile attention floor ("use touch a bit more", not "depend on touch") -----------------------------------
+    # Contact-gated hinge on the share of the action tokens' attention (mean over layers/heads/action queries) that
+    # lands on the tactile tokens: weight * relu(floor - share). Only pushes the share up to a small floor, never forces
+    # the action to change with touch (unlike the margin loss). Training only; 0 disables. Gate = observation.contact.
+    tactile_attn_floor_weight: float = 0.0
+    tactile_attn_floor: float = 0.04
+
     # --- Tactile event head (DAgger) --------------------------------------------------------------------------------
     # Auxiliary binary classifier on the pooled projected tactile tokens, trained on per-frame event labels
     # (`Observation.tactile_event`, e.g. "insertion jammed" from privileged sim state). It makes the tactile tokens

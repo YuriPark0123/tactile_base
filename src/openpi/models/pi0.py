@@ -173,6 +173,8 @@ class Pi0(_model.BaseModel):
         self.tactile_state_vision_noise_classes = tuple(int(c) for c in config.tactile_state_vision_noise_classes)
         self.vision_view_drop_prob = float(config.vision_view_drop_prob)
         self.vision_view_drop_views = tuple(config.vision_view_drop_views)
+        self.tactile_attn_floor_weight = float(config.tactile_attn_floor_weight)
+        self.tactile_attn_floor = float(config.tactile_attn_floor)
         if self.tactile_state_token:
             # zero init: the extra token starts as a zero vector (the fine-tune starts close to the base model)
             self.tactile_state_embed = _StateEmbed(max(2, config.tactile_event_classes), paligemma_config.width)
@@ -368,7 +370,9 @@ class Pi0(_model.BaseModel):
         imgtext = self._embed_images_text(observation, train=train, rng=vision_rng, contact_gate=vision_gate)
         suffix_tokens, suffix_mask, suffix_ar_mask, adarms_cond = self.embed_suffix(observation, x_t, time)
 
-        def _flow_loss(tactile, with_state=True):
+        tac_attn = {}
+
+        def _flow_loss(tactile, with_state=True, capture=False):
             prefix_tokens, prefix_mask, prefix_ar_mask = self._assemble_prefix(
                 imgtext, tactile, observation.tactile_mask,
                 state_target=state_target if with_state else None, state_teacher=state_teacher if with_state else None,
@@ -377,13 +381,23 @@ class Pi0(_model.BaseModel):
             ar_mask = jnp.concatenate([prefix_ar_mask, suffix_ar_mask], axis=0)
             attn_mask = make_attn_mask(input_mask, ar_mask)
             positions = jnp.cumsum(input_mask, axis=1) - 1
-            (_, suffix_out), _ = self.PaliGemma.llm(
-                [prefix_tokens, suffix_tokens], mask=attn_mask, positions=positions, adarms_cond=[None, adarms_cond]
-            )
+            if capture:  # tactile tokens lead the prefix (+ the contact-state token when enabled)
+                _gemma.TAC_ATTN = (self.tactile_tokens + (1 if self.tactile_state_token else 0), self.action_horizon)
+            try:
+                (_, suffix_out), kv = self.PaliGemma.llm(
+                    [prefix_tokens, suffix_tokens], mask=attn_mask, positions=positions, adarms_cond=[None, adarms_cond]
+                )
+            finally:
+                _gemma.TAC_ATTN = None
+            if capture:
+                tac_attn["share"] = jnp.mean(kv[0][:, :, 0, 0, 0], axis=0)  # [*b], mean over layers
             v_t = self.action_out_proj(suffix_out[:, -self.action_horizon :])
             return jnp.mean(jnp.square(v_t - u_t), axis=-1)  # [*b, ah]
 
-        chunked_loss = _flow_loss(observation.tactile)
+        chunked_loss = _flow_loss(
+            observation.tactile,
+            capture=train and self.tactile_attn_floor_weight > 0.0 and self.tactile_tokens > 0 and observation.tactile is not None,
+        )
 
         # No tactile -> no tactile-based auxiliary losses (also covers vision-only pi05_vision configs).
         if self.tactile_tokens == 0 or observation.tactile is None:
@@ -439,6 +453,11 @@ class Pi0(_model.BaseModel):
                 if self.tactile_event_class_weights is not None:
                     ev = ev * jnp.asarray(self.tactile_event_class_weights, jnp.float32)[cls]
             extra = extra + self.tactile_event_weight * ev * known
+
+        # (4) Tactile attention floor: in contact, lift the action tokens' attention share on touch to a small floor.
+        if "share" in tac_attn:
+            floor_loss = jax.nn.relu(self.tactile_attn_floor - tac_attn["share"]) * gate  # [*b], contact-gated
+            extra = extra + self.tactile_attn_floor_weight * floor_loss
 
         # Fold the per-sample auxiliary terms into the chunked loss so that jnp.mean(returned) == mean(base) +
         # sum of weighted aux means; keeps the [*b, ah] contract and needs no train-loop change.

@@ -538,3 +538,53 @@ JAX_PLATFORMS=cpu uv run scripts/tactile_reliance.py --config openvtla_empty_can
     --data-config openvtla_empty_can_selection_dagger_state_v2 --ckpt <.../4999> --per-class 24 --out r.json
 ```
 
+
+**첫 결과 (empty_can, 무거운 캔을 든 상태 24프레임, 2026-12-03):**
+
+| 모델 | 성공 | 촉각 attention | 텍스트+상태 | 촉각 교체 Δ | 노이즈 Δ | 카메라 가림 Δ |
+|---|---|---|---|---|---|---|
+| baseline | 54 | 0.6% | 44.9% | 0.009 | 0.004 | 0.316 |
+| vision DAgger | 70 | – | 44.3% | – | 0.011 | 0.322 |
+| DAgger | 79 | 1.4% | 44.0% | 0.013 | 0.011 | 0.314 |
+| DAgger+event | 68 | 1.0% | 43.7% | 0.013 | 0.012 | 0.370 |
+| state_v2 | 65 | 1.0% | 43.8% | 0.016 | 0.012 | 0.356 |
+| event_v2 | 75 | 1.0% | 43.4% | 0.014 | 0.012 | 0.360 |
+
+- DAgger는 촉각 attention을 baseline의 두 배 정도로 올렸고, 성공률이 가장 높은 모델의 촉각 비중이 가장 큽니다.
+- 그래도 모든 모델에서 촉각 교체 효과는 노이즈 수준이고, 행동은 카메라와 텍스트+관절 상태로 정해집니다.
+- `_vdrop`(can)은 79/100으로 DAgger와 같았습니다. 카메라를 빼도 텍스트+관절 상태로 버틸 수 있어서 촉각 사용이 늘지 않은 것으로 봅니다.
+
+## 촉각 attention 하한 (tactile attention floor, `_tacattn`)
+
+**목적:** 촉각에 "의존"시키지 않고 "조금 더 사용"하게 하는 것입니다.
+- 촉각에 행동을 강제로 묶는 방식은 실패했습니다: margin loss는 USB에서 0/53이었고, 카메라 차단은 개선이 없었습니다.
+- 그래서 카메라는 건드리지 않고, 접촉 구간에서 행동 토큰이 촉각 토큰을 최소한 일정 비율 이상 보도록만 유도합니다.
+
+**방법:**
+- 손실: `w * relu(floor - share) * contact`. 기본값은 w = 1, floor = 4%입니다.
+  - share: 행동 토큰 query의 attention(전 layer, head, action query 평균) 중 촉각 토큰(+접촉 상태 토큰)에 가는 비율입니다.
+  - DAgger 모델은 약 1%이므로, 하한은 그 4배 정도입니다.
+- share가 하한을 넘으면 손실이 0이 됩니다. 그래서 "더 보라"는 압력만 있고, 행동이 촉각에 따라 바뀌도록 강제하지는 않습니다.
+- 접촉 게이트는 `_vdrop`과 같습니다: 그리퍼가 닫혀 있고 촉각 접촉 판별기가 접촉이라고 할 때입니다.
+- 학습할 때만 씁니다. 추가 forward가 없고, 추론은 그대로입니다.
+- 구현: `gemma.TAC_ATTN`가 설정되면 각 layer가 share를 k-cache 자리에 담아 scan 밖으로 내보냅니다. 학습 forward에서는 kv cache를 쓰지 않습니다.
+  손실 계산은 `pi0.py`의 `compute_loss` (4)입니다.
+
+**config:** `openvtla_<task>_dagger_tacattn`. gear는 선별 데이터를 쓰는 `openvtla_gear_assembly_dagger_sel_tacattn`이고,
+비교 대상은 각각 일반 DAgger(gear는 `_dagger_sel`)입니다.
+
+**판단 기준:**
+- 성공률이 DAgger보다 높아야 합니다.
+- 진단에서 접촉 상태의 촉각 attention이 늘고, 촉각 교체 Δ가 노이즈 Δ보다 커져야 합니다.
+- 카메라 가림 Δ는 크게 줄지 않아야 합니다. 이것이 "의존"이 아니라 "추가 사용"이라는 근거가 됩니다.
+
+B200:
+
+```bash
+for CFG in openvtla_empty_can_selection_dagger_tacattn openvtla_gear_assembly_dagger_sel_tacattn \
+           openvtla_insert_USB_dagger_tacattn openvtla_grasp_chip_dagger_tacattn; do
+  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 \
+      --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+done
+# 업로드 (4999, --exclude "train_state/*"), HF 이름: openvtla-<task>-dagger_tacattn-r1 (gear: openvtla-gear_assembly-dagger_sel_tacattn-r1)
+```

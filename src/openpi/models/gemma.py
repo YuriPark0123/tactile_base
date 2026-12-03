@@ -228,6 +228,10 @@ class Attention(nn.Module):
         probs = jax.nn.softmax(masked_logits, axis=-1).astype(dtype)
         if ATTN_HOOK is not None:  # diagnostics only (scripts/tactile_reliance.py); traced in when set before jit
             jax.debug.callback(ATTN_HOOK, jnp.mean(probs.astype(jnp.float32), axis=(1, 2)))
+        tac_mass = None
+        if TAC_ATTN is not None and kv_cache is None:  # training only: action queries' attention share on touch
+            n_tac, n_q = TAC_ATTN
+            tac_mass = jnp.mean(jnp.sum(probs[..., -n_q:, :n_tac].astype(jnp.float32), axis=-1), axis=(1, 2, 3))  # [B]
 
         encoded = jnp.einsum("BKGTS,BSKH->BTKGH", probs, v)
         encoded = einops.rearrange(encoded, "B T K G H -> B T (K G) H")
@@ -248,6 +252,8 @@ class Attention(nn.Module):
             else:
                 out.append(None)
 
+        if tac_mass is not None:  # carried out of the layer scan in the (unused in training) k-cache slot
+            return out, (tac_mass[:, None, None, None], v)
         return out, (k, v)
 
 
@@ -426,6 +432,10 @@ class Module(nn.Module):
 # Diagnostics hook: when set (before tracing), every attention layer calls ATTN_HOOK(probs) on the host with the
 # head-averaged attention probabilities [B, T(queries), S(keys)] (scripts/tactile_reliance.py). None = no effect.
 ATTN_HOOK = None
+# Tactile attention floor (Pi0 compute_loss): when set to (n_tactile_keys, n_action_queries) while tracing a training
+# forward (no kv cache), each layer returns the action queries' attention mass on the first n_tactile_keys keys ([B]) in
+# place of its k cache, i.e. the forward's kv_cache[0] is [layers, B, 1, 1, 1]. None = normal behaviour.
+TAC_ATTN = None
 
 
 def _apply_rope(x, *, positions, max_wavelength=10_000):
