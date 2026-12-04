@@ -8,12 +8,15 @@
 DAgger 데이터로 학습할 때, 접촉 프레임에서 카메라 하나를 확률적으로 입력에서 빼는 방식입니다.
 목표는 모든 task에서 일반 DAgger보다 높고, gear와 grasp_chip은 baseline보다도 높은 것입니다.
 
-| task | 가린 카메라 | 데이터 (demo : DAgger = 1 : 1 샘플링) | 결과 | DAgger | baseline | 판정 |
+학습 데이터는 비교 대상인 DAgger 모델과 **같습니다**. 일반 DAgger도 demo와 DAgger 데이터를 1:1로 섞어 학습했고, 카메라 차단 모델은 여기에 학습 방식만 바꿨습니다.
+gear만 예외입니다. 표의 DAgger 57%는 선별 전 데이터로 학습한 모델이라, 같은 선별 데이터로 차단 없이 학습한 모델(86%)을 함께 적었습니다.
+
+| task | 가린 카메라 | 학습 데이터 | 결과 | 같은 데이터, 차단 없음 | baseline | 판정 |
 |---|---|---|---|---|---|---|
-| gear_assembly | 머리 (`base_0_rgb`) | demo 100 ep / 27,324 프레임 + **선별** DAgger 15 ep / 4,551 프레임 | **92% (46/50)** | 57% | 84% | DAgger +35, baseline +8 |
-| insert_USB | 머리 (`base_0_rgb`) | demo 100 ep / 23,480 프레임 + DAgger 91 ep / 14,956 프레임 | **80% (16/20)**, 50회 평가 대기 | 73% | 24% | DAgger +7 (20회) |
-| empty_can_selection | 손목 (`left_wrist_0_rgb`) | demo 100 ep / 22,864 프레임 + DAgger 88 ep / 20,984 프레임 | 86% (86/100), 올바른 캔 89%; 학습 seed 43 모델은 70% (14/20) | 79% | 56% | seed 42만 DAgger +7, 재현 안 됨 |
-| grasp_chip | – (아직 안 함) | demo 100 ep / 43,287 프레임 + DAgger 59 ep / 26,336 프레임 | – | 88% | 92% | 미달 (아래 참고) |
+| gear_assembly | 머리 (`base_0_rgb`) | demo 100 ep + **선별** DAgger 15 ep | **92% (46/50)** | 86% (43/50, `sel`); 선별 전 DAgger 57% | 84% | 같은 데이터 +6, baseline +8 |
+| insert_USB | 머리 (`base_0_rgb`) | demo 100 ep + DAgger 91 ep (일반 DAgger와 동일) | **80% (16/20)**, 50회 평가 대기 | 73% | 24% | +7 (20회) |
+| empty_can_selection | 손목 (`left_wrist_0_rgb`) | demo 100 ep + DAgger 88 ep (일반 DAgger와 동일) | 86% (86/100), 올바른 캔 89%; 학습 seed 43 모델은 70% (14/20) | 79% | 56% | seed 42만 +7, 재현 안 됨 |
+| grasp_chip | – (아직 안 함) | demo 100 ep + DAgger 59 ep (일반 DAgger와 동일) | – | 88% | 92% | 미달 (아래 참고) |
 
 **HF 모델:**
 - `yrpark/openvtla-gear_assembly-dagger_sel_vdrop_head-r1`
