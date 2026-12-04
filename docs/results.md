@@ -121,19 +121,24 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 
 ## 5. 필요한 추가 학습 (중요한 순서)
 
-1. **vision-only + 카메라 차단 대조군 (주장 4번):** OpenVTLA와 같은 카메라, 같은 설정으로 학습합니다.
+1. **머리 / 손목 차단 전체 비교:** 어느 경우에 어느 카메라를 가려야 하는지 분석하려면, 모든 task에서 두 카메라를 같은 조건으로 비교해야 합니다.
+   - 지금은 USB만 둘 다 있고, gear와 can은 한쪽만, chip은 둘 다 없습니다.
+   - 학습할 것:
+     - `openvtla_gear_assembly_dagger_sel_vdrop_wrist`
+     - `openvtla_empty_can_selection_dagger_vdrop_head`
+     - `openvtla_grasp_chip_dagger_vdrop_head`
+     - `openvtla_grasp_chip_dagger_vdrop_wrist`
+   - 각 task의 카메라별 정보량(촉각으로 대체 가능한지, `scripts/view_redundancy_probe.py`)과 모델의 카메라 의존도(`scripts/tactile_reliance.py`)를 함께 비교해, 결과를 예측하는 규칙을 찾습니다.
+2. **vision-only + 카메라 차단 대조군 (주장 4번):** OpenVTLA에서 효과가 있던 카메라를 같은 설정으로 학습합니다.
    - `pi05_vision_insert_USB_dagger_vdrop_head`
    - `pi05_vision_empty_can_selection_dagger_vdrop_wrist`
    - `pi05_vision_gear_assembly_dagger_sel_vdrop_head`
-2. **학습 seed 재현 (주장 3번):** can은 seed 43에서 재현되지 않았습니다. gear와 USB도 확인해야 합니다.
+3. **학습 seed 재현 (주장 3번):** can은 seed 43에서 재현되지 않았습니다.
    - `openvtla_gear_assembly_dagger_sel_vdrop_head --seed 43`
    - `openvtla_insert_USB_dagger_vdrop_head --seed 43`
-3. **grasp_chip (주장 3번):** 아직 baseline(92%)을 넘은 방식이 없습니다.
-   - `openvtla_grasp_chip_dagger_vdrop_head`
-   - `openvtla_grasp_chip_dagger_vdrop_wrist`
-   - `openvtla_grasp_chip_dagger_mix25_vdrop_one` (DAgger 비율 25%)
-4. **task 공통 방법:** 가릴 카메라가 task마다 달라서, 카메라 하나를 무작위로 빼는 방식을 시험합니다.
-   - `openvtla_<task>_dagger_vdrop_one` (gear: `openvtla_gear_assembly_dagger_sel_vdrop_one`)
+4. **task 공통 방법과 grasp_chip:**
+   - 카메라 하나를 무작위로 빼는 `openvtla_<task>_dagger_vdrop_one` (gear: `..._sel_vdrop_one`)
+   - grasp_chip은 DAgger 비율을 25%로 낮춘 `openvtla_grasp_chip_dagger_mix25_vdrop_one`
    - 대조군: `pi05_vision_<task>_dagger_vdrop_one`
 
 학습 명령:
