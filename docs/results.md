@@ -25,6 +25,15 @@ DAgger 데이터로 학습할 때, 접촉 프레임에서 카메라 하나를 �
 
 **config:** `openvtla_<task>_dagger_vdrop_head` / `_vdrop_wrist`. gear는 `openvtla_gear_assembly_dagger_sel_vdrop_head`입니다.
 
+**학습 데이터** (비교 대상인 일반 DAgger 모델과 같은 데이터, demo : DAgger = 1 : 1 샘플링):
+
+| task | demo | DAgger |
+|---|---|---|
+| gear_assembly | `gear_assembly_gelsight` 100 ep / 27,324 프레임 | `gear_assembly_dagger_sel_gelsight` (선별) 15 ep / 4,551 프레임 |
+| insert_USB | `insert_USB_gelsight` 100 ep / 23,480 프레임 | `insert_USB_dagger_gelsight` 91 ep / 14,956 프레임 |
+| empty_can_selection | `empty_can_selection_gelsight` 100 ep / 22,864 프레임 | `empty_can_selection_dagger_gelsight` 88 ep / 20,984 프레임 |
+| grasp_chip | `grasp_chip_gelsight` 100 ep / 43,287 프레임 | `grasp_chip_dagger_gelsight` 59 ep / 26,336 프레임 |
+
 **공통 학습 설정:**
 - 시작 체크포인트: 각 task의 baseline (`openvtla_<task>/baseline/19999`, demo 100개로 20k step 학습).
 - 5k step, batch는 일반 DAgger와 같고, lr은 warmup 200 step 후 2.5e-5에서 2.5e-6까지 cosine으로 줄입니다. 학습 seed는 42입니다 (can만 43도 학습).
