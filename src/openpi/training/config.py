@@ -405,7 +405,8 @@ class LeRobotOpenViTacDataConfig(DataConfigFactory):
         cache = None
         contact_cache = None
         event_cache = None
-        if self.tactile_mode is not None:
+        # Vision-only models with a touch contact gate (camera dropout control) read the AnyTouch2 cache for the gate only.
+        if self.tactile_mode is not None or self.contact_probe:
             repack["observation/tactile_index"] = "index"
             if self.repo_ids:  # one AnyTouch2 cache per dataset, chosen by the sample's dataset_index
                 repack["observation/tactile_dataset"] = "dataset_index"
@@ -432,6 +433,7 @@ class LeRobotOpenViTacDataConfig(DataConfigFactory):
                     event_cache=event_cache,
                     event_default=self.event_default,
                     contact_probe=self.contact_probe,
+                    contact_probe_mode="cls_pool2",
                 )
             ],
             outputs=[openvitac_policy.OpenViTacOutputs()],
@@ -1392,6 +1394,19 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
     _CONFIGS.append(_openvitac_dagger_config(
         f"{_pre}_mix25_vdrop_one", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo, dagger_weight=1 / 3,
         view_drop_prob=0.5, view_drop_views=(_HEAD, _WRIST), view_drop_one=True))
+
+# Vision-only control for contact-gated camera dropout: the same dropout (same touch-based contact gate, computed from
+# the dataset's AnyTouch2 cache, never given to the model) on the vision-only DAgger model with the same data. If the
+# vision-only model gains as much as OpenVTLA, the gain is regularization, not better use of touch.
+for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None), ("gear_assembly", _SEL)):
+    _vpre = f"pi05_vision_{_task}_dagger" + ("_sel" if _task == "gear_assembly" else "")
+    _vb = f"./checkpoints/pi05_vision_{_task}/baseline/19999"
+    for _suf, _p, _views, _one in (("vdrop_head", 0.5, (_HEAD,), False), ("vdrop_wrist", 0.5, (_WRIST,), False),
+                                   ("vdrop_one", 0.5, (_HEAD, _WRIST), True)):
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"{_vpre}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo, tactile_mode=None,
+            base_ckpt=_vb, view_drop_prob=_p, view_drop_views=_views, view_drop_one=_one))
+
 
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state

@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--label", default=None, help="label file event_<label>.npy (default: the data config's event_name)")
     a = ap.parse_args()
 
     import jax
@@ -57,7 +58,7 @@ def main():
     from lerobot.common.datasets.lerobot_dataset import HF_LEROBOT_HOME
 
     tac = HF_LEROBOT_HOME / dagger_repo / "tactile"
-    label_name = dcfg.data.event_name
+    label_name = a.label or dcfg.data.event_name
     y = np.load(tac / f"event_{label_name}.npy")
     classes = json.loads((tac / "event_v2_classes.json").read_text()).get(label_name[3:], None) if label_name.startswith(
         "v2_") else None

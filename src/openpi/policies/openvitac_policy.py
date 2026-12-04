@@ -76,6 +76,9 @@ class OpenViTacInputs(transforms.DataTransformFn):
     # frames, also fires on the demos' open-gripper approach frames (grasp_chip demos: 99.7% "contact"), where the pads
     # cannot be holding anything. The gripper opens to ~0.038-0.040 m in every task.
     contact_gripper_open: float = 0.035
+    # Token mode the contact detector was fit on; used when tactile_mode is None (vision-only model that still needs
+    # the touch-based contact gate for training, e.g. the camera-dropout control). The tokens are not given to the model.
+    contact_probe_mode: str = "cls_pool2"
 
     _memmaps: ClassVar[dict] = {}
     _encoders: ClassVar[dict] = {}
@@ -167,6 +170,10 @@ class OpenViTacInputs(transforms.DataTransformFn):
                 inputs["contact"] = self._contact(data)
             if self.event_cache is not None and "observation/tactile_index" in data:
                 inputs["tactile_event"] = self._event(data)
+        elif self.contact_probe and "observation/tactile_index" in data:  # vision-only: touch only gates training
+            tokens = at2.select_tokens(self._features(data), self.contact_probe_mode)
+            closed = float(np.asarray(data["observation/state"])[7]) < self.contact_gripper_open
+            inputs["contact"] = np.float32(closed) * self._probe_contact(tokens)
 
         if "actions" in data:
             inputs["actions"] = np.asarray(data["actions"], dtype=np.float32)
