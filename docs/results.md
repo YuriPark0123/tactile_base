@@ -8,17 +8,30 @@
 DAgger 데이터로 학습할 때, 접촉 프레임에서 카메라 하나를 확률적으로 입력에서 빼는 방식입니다.
 목표는 모든 task에서 일반 DAgger보다 높고, gear와 grasp_chip은 baseline보다도 높은 것입니다.
 
-| task | baseline (demo) | DAgger (demo + DAgger) | DAgger + 카메라 차단 (demo + DAgger) | 가린 카메라 |
-|---|---|---|---|---|
-| gear_assembly | 84% (84/100) | 86% (43/50) | **92% (46/50)** | 머리 |
-| insert_USB | 24% (24/100) | 73% (73/100) | **80% (16/20)** | 머리 |
-| empty_can_selection | 56% (56/100) | 79% (79/100) | 86% (86/100); 학습 seed 43: 70% (14/20) | 손목 |
-| grasp_chip | **92% (92/100)** | 88% (88/100) | 아직 안 함 | – |
+### 학습 데이터: demo만 (DAgger 데이터 사용 전)
 
-- DAgger와 DAgger + 카메라 차단은 같은 데이터(demo + DAgger), 같은 시작점(baseline), 같은 step 수(5k)로 학습했습니다. 다른 것은 카메라 차단 여부뿐입니다.
-  - gear의 DAgger 데이터는 둘 다 선별 데이터입니다. 선별 전 데이터로 학습한 DAgger는 57%입니다.
-- baseline은 다른 데이터로 학습했습니다: DAgger 데이터 없이 demo 100개로 20k step 학습했고, 위 두 모델의 시작 체크포인트입니다.
-- USB는 20회 결과이고, 50회 평가를 기다리고 있습니다. can은 학습 seed를 바꾸자 재현되지 않았습니다.
+| task | vision-only | OpenVTLA |
+|---|---|---|
+| insert_USB | 38% | 24% |
+| empty_can_selection | 62% | 56% |
+| gear_assembly | 79% | 84% |
+| grasp_chip | 85% | 92% |
+
+### 학습 데이터: demo + DAgger (DAgger 데이터 사용 후)
+
+| task | vision-only | OpenVTLA | OpenVTLA + 카메라 차단 (가린 카메라) |
+|---|---|---|---|
+| insert_USB | 66% | 73% | **80% (16/20)** (머리) |
+| empty_can_selection | 70% | 79% | **86%** (손목); 학습 seed 43: 70% (14/20) |
+| gear_assembly | 평가 중 | 86% (43/50) | **92% (46/50)** (머리) |
+| grasp_chip | 83% (25/30) | 88% | 아직 안 함 |
+
+- 각 표 안의 모델은 task마다 같은 데이터로 학습했습니다.
+  - demo만: demo 100개로 20k step 학습했습니다.
+  - demo + DAgger: demo와 DAgger 데이터를 1:1로 섞어, 같은 입력의 demo 모델에서 시작해 5k step 학습했습니다.
+- 카메라 차단은 OpenVTLA + DAgger와 데이터, 시작점, step이 모두 같고 학습 방식만 다릅니다.
+- gear의 DAgger 데이터는 선별 데이터입니다. 선별 전 데이터로 학습한 결과는 vision-only 24% (24/50), OpenVTLA 57%입니다.
+- 별도 표시가 없으면 100회 결과입니다. USB 카메라 차단은 20회 결과이고 50회 평가를 기다리고 있습니다. can 카메라 차단은 학습 seed를 바꾸자 재현되지 않았습니다.
 
 **HF 모델:**
 - `yrpark/openvtla-gear_assembly-dagger_sel_vdrop_head-r1`
