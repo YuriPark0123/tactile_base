@@ -173,6 +173,7 @@ class Pi0(_model.BaseModel):
         self.tactile_state_vision_noise_classes = tuple(int(c) for c in config.tactile_state_vision_noise_classes)
         self.vision_view_drop_prob = float(config.vision_view_drop_prob)
         self.vision_view_drop_views = tuple(config.vision_view_drop_views)
+        self.vision_view_drop_one = bool(config.vision_view_drop_one)
         self.tactile_attn_floor_weight = float(config.tactile_attn_floor_weight)
         self.tactile_attn_floor = float(config.tactile_attn_floor)
         if self.tactile_state_token:
@@ -208,7 +209,13 @@ class Pi0(_model.BaseModel):
         view_drop = train and rng is not None and self.vision_view_drop_prob > 0
         if view_drop:
             rng, view_rng = jax.random.split(rng)
-            view_rngs = jax.random.split(view_rng, max(len(img_names), 1))
+            view_rngs = jax.random.split(view_rng, max(len(img_names), 1) + 2)
+            if self.vision_view_drop_one:
+                elig = [n for n in img_names if not self.vision_view_drop_views or n in self.vision_view_drop_views]
+                b0 = next(iter(obs.images.values())).shape[0]
+                gate0 = jnp.ones(b0) if contact_gate is None else contact_gate
+                drop_any = jax.random.uniform(view_rngs[-1], (b0,)) < self.vision_view_drop_prob * gate0
+                which = jax.random.randint(view_rngs[-2], (b0,), 0, max(len(elig), 1))
         rngs = jax.random.split(rng, 2 * max(len(img_names), 1)) if aug else None
         for idx, name in enumerate(img_names):
             image_tokens, _ = self.PaliGemma.img(obs.images[name], train=False)
@@ -227,7 +234,10 @@ class Pi0(_model.BaseModel):
                     thr = drop if contact_gate is None else drop * contact_gate[:, None]  # [b, 1]
                     keep = jax.random.uniform(rngs[2 * idx + 1], imask.shape) >= thr
                     imask = jnp.logical_and(imask, keep)
-            if view_drop and (not self.vision_view_drop_views or name in self.vision_view_drop_views):
+            if view_drop and self.vision_view_drop_one and name in elig:
+                drop = drop_any & (which == elig.index(name))
+                imask = jnp.logical_and(imask, ~drop[:, None])
+            elif view_drop and (not self.vision_view_drop_views or name in self.vision_view_drop_views):
                 gate = jnp.ones(imask.shape[0]) if contact_gate is None else contact_gate
                 drop = jax.random.uniform(view_rngs[idx], (imask.shape[0],)) < self.vision_view_drop_prob * gate
                 imask = jnp.logical_and(imask, ~drop[:, None])

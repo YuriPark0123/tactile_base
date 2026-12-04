@@ -103,6 +103,10 @@ class Pi0Config(_model.BaseModelConfig):
     # decided from touch when that camera is missing. Inference is unchanged (all cameras).
     vision_view_drop_prob: float = 0.0
     vision_view_drop_views: tuple[str, ...] = ()
+    # True: with probability `vision_view_drop_prob` (contact-gated) exactly ONE of the eligible cameras, chosen uniformly
+    # per sample, is removed (never all of them), instead of an independent coin per camera. Task-agnostic: no need to
+    # pick which camera to drop per task.
+    vision_view_drop_one: bool = False
 
     def __post_init__(self):
         if self.max_token_len is None:

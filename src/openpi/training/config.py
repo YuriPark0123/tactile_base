@@ -1230,6 +1230,7 @@ def _openvitac_dagger_config(
     vision_mask_prob: float = 0.0,
     view_drop_prob: float = 0.0,
     view_drop_views: tuple[str, ...] = (),
+    view_drop_one: bool = False,
     attn_floor_weight: float = 0.0,
     attn_floor: float = 0.04,
 ):
@@ -1246,6 +1247,7 @@ def _openvitac_dagger_config(
         tactile_state_vision_noise_classes=vision_noise_classes,
         vision_view_drop_prob=view_drop_prob,
         vision_view_drop_views=view_drop_views,
+        vision_view_drop_one=view_drop_one,
         tactile_attn_floor_weight=attn_floor_weight,
         tactile_attn_floor=attn_floor,
     )
@@ -1380,6 +1382,16 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
     _CONFIGS.append(_openvitac_dagger_config(
         f"{_pre}_tacattn", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
         attn_floor_weight=1.0, attn_floor=0.04))
+    # One random camera dropped in contact (task-agnostic version of the single-camera variants, which helped can
+    # (wrist) / USB, gear (head)): p=0.5, exactly one of head/wrist per selected sample.
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"{_pre}_vdrop_one", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+        view_drop_prob=0.5, view_drop_views=(_HEAD, _WRIST), view_drop_one=True))
+    # Same with a lighter DAgger mix (demo:DAgger = 3:1 instead of 1:1): keeps more of the base behaviour, for tasks
+    # whose base model is already strong (grasp_chip 92%, gear 84%).
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"{_pre}_mix25_vdrop_one", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo, dagger_weight=1 / 3,
+        view_drop_prob=0.5, view_drop_views=(_HEAD, _WRIST), view_drop_one=True))
 
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state

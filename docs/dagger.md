@@ -588,3 +588,43 @@ for CFG in openvtla_empty_can_selection_dagger_tacattn openvtla_gear_assembly_da
 done
 # 업로드 (4999, --exclude "train_state/*"), HF 이름: openvtla-<task>-dagger_tacattn-r1 (gear: openvtla-gear_assembly-dagger_sel_tacattn-r1)
 ```
+
+## 목표 기준과 카메라 하나 차단 (`_vdrop_one`, `_mix25_vdrop_one`) (2026-12-04)
+
+**목표:** DAgger 데이터를 쓰되, 학습 방식을 바꿔 아래 기준을 모두 넘는 것입니다.
+- 모든 task에서 일반 DAgger보다 높을 것
+- gear와 grasp_chip은 baseline보다도 높을 것
+
+| task | 넘어야 할 기준 | 현재 최고 (DAgger 데이터 + 학습 방식) |
+|---|---|---|
+| insert_USB | DAgger 73% | `_vdrop_head` 16/20 (80%), 50회 평가 대기 |
+| empty_can_selection | DAgger 79% | `_vdrop_wrist` 86/100 |
+| gear_assembly | baseline 84% | `_sel_vdrop_head` 46/50 (92%), `_sel` 26/29 진행 중 |
+| grasp_chip | baseline 92% | `_vdrop` 17/20 (85%), 아직 미달 |
+
+**지금까지 본 것:**
+- 카메라 하나만 가리면 성능이 올랐습니다 (can은 손목, USB와 gear는 머리).
+- 두 카메라를 다 가리면 can은 그대로, USB는 크게 떨어졌습니다 (58%).
+- 그런데 어느 카메라를 가려야 하는지는 task마다 다릅니다.
+
+**`_vdrop_one`:** 위 결과를 task와 상관없는 하나의 방법으로 만든 것입니다.
+- 접촉 프레임에서 확률 0.5로, 머리 카메라와 손목 카메라 중 **정확히 하나**를 무작위로 골라 입력에서 뺍니다. 두 카메라가 동시에 빠지는 일은 없습니다.
+- 접촉 게이트, 데이터, 시작 체크포인트, step 수는 `_vdrop`과 같습니다. 추론은 바뀌지 않습니다.
+- 구현: `Pi0Config.vision_view_drop_one`.
+
+**`_mix25_vdrop_one`:** 같은 방식에 demo:DAgger 비율만 1:1에서 3:1로 바꾼 것입니다.
+- baseline이 이미 강한 task(chip 92%, gear 84%)에서 baseline 동작을 더 많이 유지하려는 목적입니다.
+- DAgger 비율을 낮춘 근거: DAgger 학습 후 chip은 92%에서 88%로, gear(선별 전)는 84%에서 57%로 떨어졌습니다.
+
+B200:
+
+```bash
+for CFG in openvtla_grasp_chip_dagger_vdrop_one openvtla_grasp_chip_dagger_mix25_vdrop_one \
+           openvtla_insert_USB_dagger_vdrop_one openvtla_empty_can_selection_dagger_vdrop_one \
+           openvtla_gear_assembly_dagger_sel_vdrop_one openvtla_gear_assembly_dagger_sel_mix25_vdrop_one; do
+  XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py $CFG --exp-name=r1 \
+      --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled
+done
+# HF: openvtla-<task>-dagger_vdrop_one-r1, openvtla-<task>-dagger_mix25_vdrop_one-r1
+#     (gear: openvtla-gear_assembly-dagger_sel_vdrop_one-r1, ..._sel_mix25_vdrop_one-r1)
+```
