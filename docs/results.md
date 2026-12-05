@@ -207,37 +207,38 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 | vision-only 대조군 | `pi05_vision_<task>_dagger_vdrop_head` / `_vdrop_wrist` / `_vdrop_one` (gear: `pi05_vision_gear_assembly_dagger_sel_...`) | 학습 예정 |
 | 카메라 무작위 하나 차단 | `openvtla_<task>_dagger_vdrop_one` (gear: `..._sel_vdrop_one`) | 학습 예정 |
 
-## 5. 필요한 추가 학습 (중요한 순서)
+## 5. 다음 실험: 접촉 구간 카메라 끄기 (학습과 추론 모두)
 
-1. **머리 / 손목 차단 전체 비교:** 어느 경우에 어느 카메라를 가려야 하는지 분석하려면, 모든 task에서 두 카메라를 같은 조건으로 비교해야 합니다.
-   - 지금은 USB만 둘 다 있고, gear와 can은 한쪽만, chip은 둘 다 없습니다.
-   - 학습할 것:
-     - `openvtla_gear_assembly_dagger_sel_vdrop_wrist`
-     - `openvtla_empty_can_selection_dagger_vdrop_head`
-     - `openvtla_grasp_chip_dagger_vdrop_head`
-     - `openvtla_grasp_chip_dagger_vdrop_wrist`
-   - 각 task의 카메라별 정보량(촉각으로 대체 가능한지, `scripts/view_redundancy_probe.py`)과 모델의 카메라 의존도(`scripts/tactile_reliance.py`)를 함께 비교해, 결과를 예측하는 규칙을 찾습니다.
-2. **vision-only + 카메라 차단 대조군 (주장 4번):** OpenVTLA에서 효과가 있던 카메라를 같은 설정으로 학습합니다.
-   - `pi05_vision_insert_USB_dagger_vdrop_head`
-   - `pi05_vision_empty_can_selection_dagger_vdrop_wrist`
-   - `pi05_vision_gear_assembly_dagger_sel_vdrop_head`
-3. **학습 seed 재현 (주장 3번):** can은 seed 43에서 재현되지 않았습니다.
-   - `openvtla_gear_assembly_dagger_sel_vdrop_head --seed 43`
-   - `openvtla_insert_USB_dagger_vdrop_head --seed 43`
-4. **task 공통 방법과 grasp_chip:**
-   - 카메라 하나를 무작위로 빼는 `openvtla_<task>_dagger_vdrop_one` (gear: `..._sel_vdrop_one`)
-   - grasp_chip은 DAgger 비율을 25%로 낮춘 `openvtla_grasp_chip_dagger_mix25_vdrop_one`
-   - 대조군: `pi05_vision_<task>_dagger_vdrop_one`
+**왜 이 실험인가**
+- 학습 중 카메라 하나를 확률적으로 끄는 방식은 gear와 can에서 성능을 올렸습니다.
+- 하지만 vision-only도 똑같이 올랐습니다(can 14→18/20, gear 15→18/20). 진단에서도 촉각 사용은 늘지 않았습니다.
+- 남은 카메라로 버틸 수 있으면, 결과는 "특정 카메라에 덜 기대게 하는 정규화"이지 촉각 효과가 아닙니다.
+- 그래서 접촉 중에 카메라를 항상 끄고(평가 때도), 촉각과 관절 상태 외에는 쓸 정보가 없게 만듭니다.
+- 같은 설정의 vision-only 모델은 접촉 중 관절 상태만 봅니다. 두 모델의 입력 차이는 촉각 하나뿐이므로, 성공률 차이가 곧 촉각의 기여입니다.
+- 접촉 판정(그리퍼 닫힘 + 촉각 판별기)은 평가 때도 실시간으로 계산합니다. vision-only는 판정에만 촉각을 쓰고 모델에는 넣지 않습니다.
 
-학습 명령:
+**실험 구성** (task마다 카메라 하나만 끌 때 더 나았던 쪽을 기준으로 함: gear, USB, chip은 머리, can은 손목)
 
-```bash
-XLA_PYTHON_CLIENT_MEM_FRACTION=0.45 uv run scripts/train.py <config> --exp-name=r1 \
-    --grad-accum-steps 1 --num-workers 8 --no-wandb-enabled            # seed 43: --seed 43 --exp-name=r1_s43
-```
+| 단계 | 접미사 (gear/USB/chip) | 접미사 (can) | 접촉 중 입력 | 확인할 것 |
+|---|---|---|---|---|
+| 1 | `_hcut_wcut` | `_hcut_wcut` | 촉각 + 관절 상태만 | 접촉 단계를 촉각이 얼마나 책임지는가. vision-only와의 차이 = 촉각 기여 |
+| 2 | `_hcut_wflick` | `_wcut_hflick` | 한 카메라 항상 끔 + 남은 카메라 학습 중 50% 깜빡임 | DAgger보다 높으면서 vision-only보다도 높은가 (주장 3, 4) |
+| 3 | `_hcut` | `_wcut` | 한 카메라 항상 끔 | 2의 기준선. 깜빡임이 추가로 얼마나 기여하는가 |
 
-HF 이름은 `yrpark/<openvtla|pi05-vision>-<task>-<config 접미사>-r1`입니다. 올라오면 3090 평가 큐가 20회 평가합니다.
-DAgger보다 높으면 50회까지 자동으로 늘립니다.
+- 모든 단계에서 OpenVTLA(`openvtla_<task>_dagger[_sel]_<접미사>`)와 vision-only(`pi05_vision_<task>_dagger[_sel]_<접미사>`)를 같은 설정으로 학습합니다.
+- 데이터, 시작점, step은 일반 DAgger와 같습니다. gear는 선별 데이터를 씁니다.
+
+**판정 기준**
+- 1단계:
+  - OpenVTLA가 DAgger 이상이고 vision-only가 크게 떨어지면, 가장 강한 결과입니다.
+  - OpenVTLA가 DAgger보다 낮더라도 vision-only보다 훨씬 높으면, "접촉 단계를 촉각으로 수행한다"는 분석 근거가 됩니다.
+- 2단계: OpenVTLA가 DAgger(또는 gear/chip은 baseline)보다 높고 vision-only는 그만큼 오르지 않아야, 주장 3과 4를 함께 만족합니다.
+
+**예상**
+- can, chip은 접촉 중 정보(무게, 쥐는 힘)를 촉각이 카메라만큼 갖고 있어서 가능성이 있습니다(chip 촉각 0.906, 머리 카메라 0.845).
+- gear, USB는 정렬에 손목 카메라가 필요해서 1단계에서 떨어질 수 있습니다.
+
+**이전 계획에서 뺀 것:** `_vdrop_one` 확장과 gear/USB 머리 차단의 seed 43 재현입니다. 카메라 하나 끄기가 정규화 효과로 밝혀져 우선순위가 낮아졌습니다.
 
 ## 6. 참고: baseline과 일반 DAgger 세부
 
