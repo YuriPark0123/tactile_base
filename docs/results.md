@@ -135,7 +135,7 @@
 | empty_can | 손목 카메라 차단 (seed 43) | 14/20 | 대기 | |
 | grasp_chip | DAgger | 19/20 | **4/20** | −15 |
 | grasp_chip | 카메라 무작위 하나 차단 | 19/20 | 6/20 | −13 |
-| insert_USB | DAgger | 14/20 | 대기 | |
+| insert_USB | DAgger | 14/20 | 13/20 | −1 |
 | insert_USB | 머리 카메라 차단 | 16/20 | 대기 | |
 
 - gear DAgger는 촉각을 고정하면 한 번도 성공하지 못합니다.
