@@ -1430,6 +1430,19 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
                 contact_cut_views=_cut, view_drop_prob=_p, view_drop_views=(_WRIST,) if _p else (), **_kw))
 
 
+# Same follow-up for empty_can, whose better single camera to drop was the WRIST (head-cut variants above are for the
+# tasks where dropping the head was better: gear, USB; chip showed no difference): wrist removed always in contact, head
+#   _wcut          kept,
+#   _wcut_hflick   dropped intermittently in training only (p=0.5),
+#   (both removed = _hcut_wcut above).
+for _kind in ("openvtla", "pi05_vision"):
+    _kw = dict(tactile_mode=None, base_ckpt="./checkpoints/pi05_vision_empty_can_selection/baseline/19999") if _kind == "pi05_vision" else {}
+    for _suf, _p in (("wcut", 0.0), ("wcut_hflick", 0.5)):
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"{_kind}_empty_can_selection_dagger_{_suf}", "empty_can_selection", event_name=DAGGER_TASKS["empty_can_selection"][0],
+            contact_cut_views=(_WRIST,), view_drop_prob=_p, view_drop_views=(_HEAD,) if _p else (), **_kw))
+
+
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head
 # classifies the *current* contact state from the current tactile input (4-frame history), and its predicted state
 # distribution enters the action expert as one prefix token (ground truth with p=0.5 in training). For each task:
