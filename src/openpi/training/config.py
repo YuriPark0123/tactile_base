@@ -1233,6 +1233,7 @@ def _openvitac_dagger_config(
     view_drop_prob: float = 0.0,
     view_drop_views: tuple[str, ...] = (),
     view_drop_one: bool = False,
+    contact_cut_views: tuple[str, ...] = (),
     attn_floor_weight: float = 0.0,
     attn_floor: float = 0.04,
 ):
@@ -1250,6 +1251,7 @@ def _openvitac_dagger_config(
         vision_view_drop_prob=view_drop_prob,
         vision_view_drop_views=view_drop_views,
         vision_view_drop_one=view_drop_one,
+        vision_contact_cut_views=contact_cut_views,
         tactile_attn_floor_weight=attn_floor_weight,
         tactile_attn_floor=attn_floor,
     )
@@ -1267,7 +1269,7 @@ def _openvitac_dagger_config(
             dataset_weights=(1.0, dagger_weight),
             event_name=event_name if tactile_event_weight > 0 else None,
             event_default=event_default,
-            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if (view_drop_prob > 0 or attn_floor_weight > 0) else None,
+            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if (view_drop_prob > 0 or attn_floor_weight > 0 or contact_cut_views) else None,
             assets=AssetsConfig(assets_dir=f"{ckpt}/assets", asset_id=demos),
         ),
         weight_loader=weight_loaders.CheckpointWeightLoader(f"{ckpt}/params"),
@@ -1406,6 +1408,26 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
         _CONFIGS.append(_openvitac_dagger_config(
             f"{_vpre}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo, tactile_mode=None,
             base_ckpt=_vb, view_drop_prob=_p, view_drop_views=_views, view_drop_one=_one))
+
+
+# Contact camera cut (follow-up of the head-camera dropout, docs/results.md): during contact the head camera is removed
+# ALWAYS, in training and at inference (contact gate computed online from touch + gripper), and the wrist camera is
+#   _hcut          kept,
+#   _hcut_wflick   dropped intermittently in training only (p=0.5 per contact frame; inference keeps it),
+#   _hcut_wcut     also removed always (touch + proprio only while in contact).
+# Vision-only controls (_hcut, _hcut_wflick) use the same touch-based gate but never see touch; _hcut_wcut has no
+# vision-only counterpart (it would be blind in contact).
+for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None), ("gear_assembly", _SEL)):
+    _sfx = "_sel" if _task == "gear_assembly" else ""
+    for _kind in ("openvtla", "pi05_vision"):
+        _vis = _kind == "pi05_vision"
+        _kw = dict(tactile_mode=None, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999") if _vis else {}
+        for _suf, _cut, _p in (("hcut", (_HEAD,), 0.0), ("hcut_wflick", (_HEAD,), 0.5), ("hcut_wcut", (_HEAD, _WRIST), 0.0)):
+            if _vis and _suf == "hcut_wcut":
+                continue
+            _CONFIGS.append(_openvitac_dagger_config(
+                f"{_kind}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+                contact_cut_views=_cut, view_drop_prob=_p, view_drop_views=(_WRIST,) if _p else (), **_kw))
 
 
 # Contact-state-conditioned action on the existing DAgger data (docs/dagger.md "접촉 상태 토큰"): the event head

@@ -170,7 +170,8 @@ class OpenViTacInputs(transforms.DataTransformFn):
                 inputs["contact"] = self._contact(data)
             if self.event_cache is not None and "observation/tactile_index" in data:
                 inputs["tactile_event"] = self._event(data)
-        elif self.contact_probe and "observation/tactile_index" in data:  # vision-only: touch only gates training
+        elif self.contact_probe and ("observation/tactile_index" in data or "observation/left_tactile_history" in data):
+            # vision-only model: touch is used only for the contact gate (training cache or online at inference)
             tokens = at2.select_tokens(self._features(data), self.contact_probe_mode)
             closed = float(np.asarray(data["observation/state"])[7]) < self.contact_gripper_open
             inputs["contact"] = np.float32(closed) * self._probe_contact(tokens)

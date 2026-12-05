@@ -107,6 +107,10 @@ class Pi0Config(_model.BaseModelConfig):
     # per sample, is removed (never all of them), instead of an independent coin per camera. Task-agnostic: no need to
     # pick which camera to drop per task.
     vision_view_drop_one: bool = False
+    # Cameras removed whenever the frame is in contact (observation.contact > 0.5), in training AND at inference (the
+    # contact gate is computed online from touch + gripper state by OpenViTacInputs.contact_probe). E.g. ("base_0_rgb",)
+    # = no head camera during contact; both cameras = touch(+proprio)-only control during contact.
+    vision_contact_cut_views: tuple[str, ...] = ()
 
     def __post_init__(self):
         if self.max_token_len is None:

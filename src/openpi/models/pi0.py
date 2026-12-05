@@ -174,6 +174,7 @@ class Pi0(_model.BaseModel):
         self.vision_view_drop_prob = float(config.vision_view_drop_prob)
         self.vision_view_drop_views = tuple(config.vision_view_drop_views)
         self.vision_view_drop_one = bool(config.vision_view_drop_one)
+        self.vision_contact_cut_views = tuple(config.vision_contact_cut_views)
         self.tactile_attn_floor_weight = float(config.tactile_attn_floor_weight)
         self.tactile_attn_floor = float(config.tactile_attn_floor)
         if self.tactile_state_token:
@@ -241,6 +242,8 @@ class Pi0(_model.BaseModel):
                 gate = jnp.ones(imask.shape[0]) if contact_gate is None else contact_gate
                 drop = jax.random.uniform(view_rngs[idx], (imask.shape[0],)) < self.vision_view_drop_prob * gate
                 imask = jnp.logical_and(imask, ~drop[:, None])
+            if name in self.vision_contact_cut_views and obs.contact is not None:  # train and inference
+                imask = jnp.logical_and(imask, ~(obs.contact > 0.5)[:, None])
             tokens.append(image_tokens)
             input_mask.append(imask)
             ar_mask += [False] * image_tokens.shape[1]
