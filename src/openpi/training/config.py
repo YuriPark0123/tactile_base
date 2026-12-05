@@ -1415,16 +1415,14 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
 #   _hcut          kept,
 #   _hcut_wflick   dropped intermittently in training only (p=0.5 per contact frame; inference keeps it),
 #   _hcut_wcut     also removed always (touch + proprio only while in contact).
-# Vision-only controls (_hcut, _hcut_wflick) use the same touch-based gate but never see touch; _hcut_wcut has no
-# vision-only counterpart (it would be blind in contact).
+# Vision-only controls use the same touch-based gate but never see touch. pi05_vision_*_hcut_wcut = proprio(+language)-
+# only during contact: against openvtla_*_hcut_wcut the ONLY input difference in contact is touch.
 for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None), ("gear_assembly", _SEL)):
     _sfx = "_sel" if _task == "gear_assembly" else ""
     for _kind in ("openvtla", "pi05_vision"):
         _vis = _kind == "pi05_vision"
         _kw = dict(tactile_mode=None, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999") if _vis else {}
         for _suf, _cut, _p in (("hcut", (_HEAD,), 0.0), ("hcut_wflick", (_HEAD,), 0.5), ("hcut_wcut", (_HEAD, _WRIST), 0.0)):
-            if _vis and _suf == "hcut_wcut":
-                continue
             _CONFIGS.append(_openvitac_dagger_config(
                 f"{_kind}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
                 contact_cut_views=_cut, view_drop_prob=_p, view_drop_views=(_WRIST,) if _p else (), **_kw))
