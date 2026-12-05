@@ -14,6 +14,7 @@ Training additionally provides `observation/tactile_index` (dataset global index
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
 from typing import ClassVar
 
@@ -129,6 +130,17 @@ class OpenViTacInputs(transforms.DataTransformFn):
                 mm = np.load(path, mmap_mode="r")
                 self._memmaps[path] = mm
             return np.asarray(mm[int(np.asarray(data["observation/tactile_index"]))])
+
+        # Test-time touch ablation (evaluation only): OPENPI_TACTILE_ABLATION=<.npy of compact features [2, N, D]> replaces
+        # every online tactile observation with that fixed frame (e.g. src/openpi/tactile/noncontact_tokens/<task>.npy,
+        # a real no-contact frame), so the policy acts as if it never touched anything. Training (cache path) unaffected.
+        abl = os.environ.get("OPENPI_TACTILE_ABLATION")
+        if abl:
+            fixed = self._memmaps.get(("ablation", abl))
+            if fixed is None:
+                fixed = np.load(abl)
+                self._memmaps[("ablation", abl)] = fixed
+            return np.asarray(fixed)
 
         enc = self._encoders.get(self.anytouch2_checkpoint)
         if enc is None:
