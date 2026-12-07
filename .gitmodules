@@ -7,3 +7,6 @@
 [submodule "third_party/AnyTouch2"]
 	path = third_party/AnyTouch2
 	url = https://github.com/GeWu-Lab/AnyTouch2.git
+[submodule "third_party/N0-VTLA"]
+	path = third_party/N0-VTLA
+	url = https://github.com/neoteai/N0-VTLA
