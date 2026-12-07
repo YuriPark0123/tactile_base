@@ -286,7 +286,7 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 | grasp_chip | 2 (`_hcut_wflick`) | 18/20 | 14/20 | 같은 seed의 DAgger: OpenVTLA 19/20, vision-only 18/20. 방식 적용 시 OpenVTLA −1, vision-only −4 |
 | empty_can | 2 (`_wcut_hflick`) | 13/20 (올바른 캔 16/20) | 학습 대기 | 같은 seed의 DAgger: OpenVTLA 16/20, vision-only 14/20 |
 | insert_USB | 2 (`_hcut_wflick`) | 15/20 | 15/20 (50회: 32/50) | 같은 seed의 DAgger: OpenVTLA 14/20, vision-only 17/20. 방식 적용 시 OpenVTLA +1, vision-only −2 |
-| gear | 2 (`_hcut_wflick`) | 17/20 | 18/20 | 같은 seed의 DAgger: OpenVTLA 18/20, vision-only 15/20. 방식 적용 시 OpenVTLA −1, vision-only +3 |
+| gear | 2 (`_hcut_wflick`) | 17/20 (50회: 40/50) | 18/20 | 같은 seed의 DAgger: OpenVTLA 18/20, vision-only 15/20. 방식 적용 시 OpenVTLA −1, vision-only +3 |
 | insert_USB | 1 (`_hcut_wcut`) | 0/20 | 평가 대기 | |
 | empty_can | 1 (`_hcut_wcut`) | 9/20 (올바른 캔 19/20) | 5/20 (올바른 캔 17/20) | 둘 다 캔은 대부분 맞게 고르고, 옮기는 단계에서 실패. 촉각 쪽이 +4 (20회라 오차 범위) |
 
