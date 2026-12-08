@@ -316,7 +316,7 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 | insert_USB | 2 (`_hcut_wflick`) | 15/20 (50회: 32/50) | 15/20 (50회: 32/50) | 같은 seed의 DAgger: OpenVTLA 14/20, vision-only 17/20. 방식 적용 시 OpenVTLA +1, vision-only −2 |
 | gear | 2 (`_hcut_wflick`) | 17/20 (50회: 40/50) | 18/20 | 같은 seed의 DAgger: OpenVTLA 18/20, vision-only 15/20. 방식 적용 시 OpenVTLA −1, vision-only +3 |
 | insert_USB | 1 (`_hcut_wcut`) | 0/20 | 평가 대기 | |
-| empty_can | 1 (`_hcut_wcut`) | 9/20 (올바른 캔 19/20) | 5/20 (올바른 캔 17/20) | 둘 다 캔은 대부분 맞게 고르고, 옮기는 단계에서 실패. 촉각 쪽이 +4 (20회라 오차 범위) |
+| empty_can | 1 (`_hcut_wcut`) | 9/20 (올바른 캔 19/20; 50회: 22/50, 올바른 캔 48/50) | 5/20 (올바른 캔 17/20) | 둘 다 캔은 대부분 맞게 고르고, 옮기는 단계에서 실패. 촉각 쪽이 +4 (20회라 오차 범위) |
 
 - gear도 접촉 중 카메라를 모두 끄면 OpenVTLA와 vision-only 모두 0/20입니다. 정렬과 끼우기에는 손목 카메라가 필요합니다.
 - chip은 접촉 중 카메라 없이 촉각만으로는 쥐기를 하지 못합니다.
