@@ -37,6 +37,9 @@
 
 **남은 일:** SOTA 비교(N0-VTLA, `docs/sota_n0vtla.md`)는 B200 학습과 3090 환경 설치를 기다리고 있습니다.
 
+**50회 추가 평가 진행 상황 (2026-12-08):** 20회만 평가한 모델을 모두 50회로 늘리는 중입니다(평가 큐가 자동 실행).
+아직 20회로 적힌 항목은 순서를 기다리는 중이며, 끝나는 대로 이 문서를 갱신합니다.
+
 ## 1. 학습 데이터: demo만 (DAgger 데이터 사용 전)
 
 | task | vision-only | OpenVTLA |
@@ -308,9 +311,9 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 |---|---|---|---|---|
 | grasp_chip | 1 (`_hcut_wcut`, 접촉 중 촉각 + 관절 상태만) | 0/20 | 평가 대기 | 실패: impact 다수, squeeze, 시간 초과 |
 | gear | 1 (`_hcut_wcut`) | 0/20 | 0/20 | 둘 다 접촉 단계를 끝내지 못함 |
-| grasp_chip | 2 (`_hcut_wflick`) | 18/20 (50회: 43/49, 88%) | 14/20 | 같은 seed의 DAgger: OpenVTLA 19/20, vision-only 18/20. 방식 적용 시 OpenVTLA −1, vision-only −4 |
+| grasp_chip | 2 (`_hcut_wflick`) | 18/20 (50회: 43/49, 88%; 학습 seed 43: 46/50, 92%) | 14/20 | 같은 seed의 DAgger: OpenVTLA 19/20, vision-only 18/20. 방식 적용 시 OpenVTLA −1, vision-only −4 |
 | empty_can | 2 (`_wcut_hflick`) | 13/20 (올바른 캔 16/20) | 13/20 (올바른 캔 14/20) | 같은 seed의 DAgger: OpenVTLA 16/20, vision-only 14/20. 방식 적용 시 OpenVTLA −3, vision-only −1 |
-| insert_USB | 2 (`_hcut_wflick`) | 15/20 | 15/20 (50회: 32/50) | 같은 seed의 DAgger: OpenVTLA 14/20, vision-only 17/20. 방식 적용 시 OpenVTLA +1, vision-only −2 |
+| insert_USB | 2 (`_hcut_wflick`) | 15/20 (50회: 32/50) | 15/20 (50회: 32/50) | 같은 seed의 DAgger: OpenVTLA 14/20, vision-only 17/20. 방식 적용 시 OpenVTLA +1, vision-only −2 |
 | gear | 2 (`_hcut_wflick`) | 17/20 (50회: 40/50) | 18/20 | 같은 seed의 DAgger: OpenVTLA 18/20, vision-only 15/20. 방식 적용 시 OpenVTLA −1, vision-only +3 |
 | insert_USB | 1 (`_hcut_wcut`) | 0/20 | 평가 대기 | |
 | empty_can | 1 (`_hcut_wcut`) | 9/20 (올바른 캔 19/20) | 5/20 (올바른 캔 17/20) | 둘 다 캔은 대부분 맞게 고르고, 옮기는 단계에서 실패. 촉각 쪽이 +4 (20회라 오차 범위) |
