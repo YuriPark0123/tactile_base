@@ -42,14 +42,15 @@
 
 ## 1. 학습 데이터: demo만 (DAgger 데이터 사용 전)
 
-| task | vision-only | OpenVTLA |
-|---|---|---|
-| insert_USB | **38%** | 24% |
-| empty_can_selection | **62%** | 56% |
-| gear_assembly | 79% | **84%** |
-| grasp_chip | 85% | **92%** |
+| task | vision-only | OpenVTLA | N0-VTLA (SOTA) |
+|---|---|---|---|
+| insert_USB | **38%** | 24% | 16% (8/50) |
+| empty_can_selection | **62%** | 56% | 평가 예정 |
+| gear_assembly | 79% | **84%** | 평가 예정 |
+| grasp_chip | 85% | **92%** | 미학습 |
 
 - 두 모델 모두 demo 100개로 20k step 학습했습니다. 다른 점은 촉각 토큰(AnyTouch2) 입력 여부뿐입니다.
+- N0-VTLA(arXiv 2607.23782)는 같은 demo로 n0-vtla-base에서 20k step 학습했습니다. 촉각은 접촉 전 프레임과 현재 프레임의 차이를 DINOv2로 인코딩합니다. 자세한 내용: [sota_n0vtla.md](sota_n0vtla.md).
 - DAgger 전에는 USB와 can에서 vision-only가 더 높습니다.
   - baseline 실패 원인: USB는 슬롯 입구에 걸림, can은 44회 중 39회가 무게를 잘못 판단해 다른 캔을 고름.
   - 이 실패에서 벗어나는 상태가 demo에 없습니다.
