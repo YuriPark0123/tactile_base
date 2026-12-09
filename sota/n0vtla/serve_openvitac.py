@@ -26,8 +26,24 @@ import dataclasses
 import logging
 import os
 
+import pathlib
+import sys
+
 import numpy as np
 import tyro
+
+
+def _asset_id_from_checkpoint() -> None:
+    """Training sets VTLA_ASSET_ID (e.g. openvitac_insert_USB); the config reads it at import time, and the policy
+    loads <dir>/assets/<asset_id>/norm_stats.json. Take the asset id from the checkpoint so serving needs no env."""
+    if "--dir" in sys.argv and "VTLA_ASSET_ID" not in os.environ:
+        assets = pathlib.Path(sys.argv[sys.argv.index("--dir") + 1]) / "assets"
+        ids = [d.name for d in assets.iterdir() if (d / "norm_stats.json").exists()] if assets.is_dir() else []
+        if len(ids) == 1:
+            os.environ["VTLA_ASSET_ID"] = ids[0]
+
+
+_asset_id_from_checkpoint()
 
 from n0vtla.policies import policy_config as _policy_config
 from n0vtla.serving import websocket_policy_server
