@@ -223,12 +223,12 @@
 | empty_can | 머리 ✗ | 손목 ✓ | 손목 |
 | gear | 머리 ✓ | 손목 ✗ | 머리 |
 | insert_USB | 구분 안 됨 | 구분 안 됨 | 머리 |
-| grasp_chip | 머리 (약함) | 진단 전 | 머리/손목 미학습 (`vdrop_one` 19/20) |
+| grasp_chip | 머리 (약함) | 진단 전 | 머리 45/50 > 손목 41/50 (`vdrop_one` 46/50) |
 
 - 대신 task 성격으로는 나뉩니다.
   - 삽입 task(gear, USB)에서는 머리 카메라를 가리는 것이 낫습니다. 정렬 정보는 손목 카메라와 촉각에 있고, 머리 카메라 의존을 없애면 향상됩니다(진단: 촉각 사용은 그대로).
   - 무게 판단 task(can)에서는 모델이 크게 기대는 손목 카메라를 가려야 촉각을 쓰게 됩니다.
-- 카메라를 고르지 않는 `vdrop_one`(접촉 중 무작위로 하나)은 grasp_chip에서 19/20입니다. 다른 task 결과가 나오면, 고를 필요 없이 이 방식으로 통일할 수 있는지 판단합니다.
+- 카메라를 고르지 않는 `vdrop_one`(접촉 중 무작위로 하나)은 grasp_chip에서 46/50으로 머리/손목 단독 차단보다 높습니다. 다른 task에는 학습하지 않았습니다.
 - grasp_chip 머리/손목 차단 결과가 나오면 이 구분을 한 번 더 확인합니다.
 
 ## 4. 카메라 차단 학습 상세
@@ -276,8 +276,8 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 |---|---|---|
 | OpenVTLA + 머리 카메라 차단 | `openvtla_<task>_dagger_vdrop_head` (gear: `openvtla_gear_assembly_dagger_sel_vdrop_head`) | `yrpark/openvtla-<task>-dagger[_sel]_vdrop_head-r1` |
 | OpenVTLA + 손목 카메라 차단 | `openvtla_<task>_dagger_vdrop_wrist` | `yrpark/openvtla-empty_can_selection-dagger_vdrop_wrist-r1[_s43]` |
-| vision-only 대조군 | `pi05_vision_<task>_dagger_vdrop_head` / `_vdrop_wrist` / `_vdrop_one` (gear: `pi05_vision_gear_assembly_dagger_sel_...`) | 학습 예정 |
-| 카메라 무작위 하나 차단 | `openvtla_<task>_dagger_vdrop_one` (gear: `..._sel_vdrop_one`) | 학습 예정 |
+| vision-only 대조군 | `pi05_vision_<task>_dagger_vdrop_head` / `_vdrop_wrist` / `_vdrop_one` (gear: `pi05_vision_gear_assembly_dagger_sel_...`) | `yrpark/pi05-vision-<task>-dagger[_sel]_vdrop_{head,wrist,one}-r1` (학습 완료: USB 머리, can 손목, gear 머리, chip 무작위 하나) |
+| 카메라 무작위 하나 차단 | `openvtla_<task>_dagger_vdrop_one` (gear: `..._sel_vdrop_one`) | `yrpark/openvtla-grasp_chip-dagger_vdrop_one-r1` (chip만 학습) |
 
 ## 5. 다음 실험: 접촉 구간 카메라 끄기 (학습과 추론 모두)
 
