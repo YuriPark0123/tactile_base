@@ -20,7 +20,7 @@
 | 2. DAgger가 촉각 모델에 더 유리 | 성립 | DAgger로 오른 폭: USB +49 대 +28, can +23 대 +8. 평가 시 촉각 고정: DAgger 후 촉각 의존이 커지거나(gear −11 → −18) 해로운 반응이 사라짐(USB baseline +5 → DAgger −1) |
 | 3. 학습 방식으로 DAgger를 넘음 | **성립 안 함** | 카메라 하나 차단, 두 카메라 차단, 무작위 하나, 접촉 중 상시 차단(+깜빡임), 촉각 attention 하한, event head, 접촉 상태 토큰 모두 DAgger를 안정적으로 넘지 못함. seed 하나에서 넘은 경우(gear 92%, can 86%)는 다른 seed에서 재현 안 됨(84%, 72%). USB는 68%로 DAgger(73%)보다 낮음 |
 | 4. 향상이 촉각 덕분 | 성립 안 함 (방법 기준) | 같은 카메라 차단이 vision-only도 똑같이 올림(50회: can 70→80, gear 68→84, chip 74→78). 진단에서 gear, USB는 촉각 사용이 늘지 않음 |
-| SOTA(N0-VTLA)와 비교 | OpenVTLA가 높음 | 같은 데이터에서 N0-VTLA는 USB demo 16%, DAgger 32%, gear DAgger 44%로 OpenVTLA(24%, 73%, 86%)와 vision-only(38%, 66%, 68%)보다 낮음 |
+| SOTA(N0-VTLA)와 비교 | OpenVTLA가 높음 | 같은 데이터에서 N0-VTLA는 USB demo 16% → DAgger 32%, gear demo 50% → DAgger 44%로 OpenVTLA(USB 24→73, gear 84→86)와 vision-only(38→66, 79→68)보다 낮음. 공개 코드에는 논문의 미래 촉각 예측 학습 단계가 없음(아래 1번) |
 
 **확실한 결과: 정책은 접촉이 결정적인 task에서 촉각에 의존해 성공합니다 (3-2).**
 
@@ -36,7 +36,7 @@
 - 접촉 중 카메라를 모두 끄면 촉각이 있어도 실패합니다(50회: gear 0, chip 0, USB 1, can 22). 촉각은 카메라를 대신하는 것이 아니라 함께 쓰일 때 결정적입니다.
 - 카메라를 줄였을 때 촉각 모델이 덜 떨어지는 경우는 USB 머리 차단 하나입니다(50회: vision-only −16, OpenVTLA −5). 그래도 OpenVTLA가 DAgger보다 낮아 방법의 효과로 볼 수는 없습니다.
 
-**남은 평가:** N0-VTLA gear demo, can 3개(demo, DAgger, DAgger + 손목 차단)가 평가 큐에 있습니다. chip N0-VTLA는 학습되지 않았습니다.
+**남은 평가:** N0-VTLA can 3개(demo, DAgger, DAgger + 손목 차단)가 평가 큐에 있습니다. chip N0-VTLA는 학습되지 않았습니다.
 
 ## 1. 학습 데이터: demo만 (DAgger 데이터 사용 전)
 
@@ -44,11 +44,12 @@
 |---|---|---|---|
 | insert_USB | **38%** | 24% | 16% (8/50) |
 | empty_can_selection | **62%** | 56% | 평가 예정 |
-| gear_assembly | 79% | **84%** | 평가 중 |
+| gear_assembly | 79% | **84%** | 50% (25/50) |
 | grasp_chip | 85% | **92%** | 미학습 |
 
 - 두 모델 모두 demo 100개로 20k step 학습했습니다. 다른 점은 촉각 토큰(AnyTouch2) 입력 여부뿐입니다.
 - N0-VTLA(arXiv 2607.23782)는 같은 demo로 n0-vtla-base에서 20k step 학습했습니다. 촉각은 접촉 전 프레임과 현재 프레임의 차이를 DINOv2로 인코딩합니다. 자세한 내용: [sota_n0vtla.md](sota_n0vtla.md).
+  - 논문은 latent 촉각 토큰을 미래 촉각 변화에 맞추는 지도학습 단계를 두지만, 공개 코드의 후속 학습에는 이 단계가 없습니다(`n0vtla_policy.py` 주석). 여기서 학습한 N0-VTLA는 행동 오차만으로 촉각 경로를 학습한 버전입니다.
 - DAgger 전에는 USB와 can에서 vision-only가 더 높습니다.
   - baseline 실패 원인: USB는 슬롯 입구에 걸림, can은 44회 중 39회가 무게를 잘못 판단해 다른 캔을 고름.
   - 이 실패에서 벗어나는 상태가 demo에 없습니다.
@@ -64,7 +65,7 @@
 | grasp_chip | 74% (37/50) | 78% (39/50) (무작위 하나) | 88% | **92% (46/50)** (무작위 하나) | 미학습 | 미학습 |
 
 - N0-VTLA(SOTA)는 같은 demo+DAgger 데이터(1:1)로 N0 demo 모델에서 5k step 학습했습니다. USB에서 demo 16% → DAgger 32%로, 같은 데이터의 OpenVTLA(24% → 73%)와 vision-only(38% → 66%)보다 낮습니다.
-  - gear도 N0-VTLA DAgger 44%로, 같은 데이터의 OpenVTLA(86%)와 vision-only(68%)보다 낮습니다.
+  - gear도 N0-VTLA DAgger 44%로, 같은 데이터의 OpenVTLA(86%)와 vision-only(68%)보다 낮습니다. demo(50%)보다도 낮습니다.
   - N0-VTLA에 머리 카메라 차단을 더하면 USB 32% → 36%, gear 44% → 40%로 차이가 없습니다(50회 잡음 범위).
 - 한 행 안의 모델은 모두 같은 데이터로 학습했습니다.
   - demo와 DAgger를 1:1로 샘플링하고, 같은 입력의 demo 모델(1번 표)에서 시작해 5k step 학습했습니다.
