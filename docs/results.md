@@ -36,7 +36,7 @@
 - 접촉 중 카메라를 모두 끄면 촉각이 있어도 실패합니다(50회: gear 0, chip 0, USB 1, can 22). 촉각은 카메라를 대신하는 것이 아니라 함께 쓰일 때 결정적입니다.
 - 카메라를 줄였을 때 촉각 모델이 덜 떨어지는 경우는 USB 머리 차단 하나입니다(50회: vision-only −16, OpenVTLA −5). 그래도 OpenVTLA가 DAgger보다 낮아 방법의 효과로 볼 수는 없습니다.
 
-**남은 평가:** N0-VTLA can 3개(demo, DAgger, DAgger + 손목 차단)가 평가 큐에 있습니다. chip은 demo와 DAgger만 학습됐습니다.
+**남은 평가:** N0-VTLA chip DAgger(평가 중), can demo. chip은 카메라 차단 모델이 학습되지 않았습니다.
 
 ## 1. 학습 데이터: demo만 (DAgger 데이터 사용 전)
 
