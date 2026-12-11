@@ -1237,6 +1237,7 @@ def _openvitac_dagger_config(
     attn_floor_weight: float = 0.0,
     attn_floor: float = 0.04,
     moe: dict[str, Any] | None = None,  # tactile_moe_* fields of Pi0Config (docs/moe.md)
+    sense_drop_prob: float = 0.0,
 ):
     base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
@@ -1256,6 +1257,7 @@ def _openvitac_dagger_config(
         tactile_attn_floor_weight=attn_floor_weight,
         tactile_attn_floor=attn_floor,
         **({} if moe is None else {"tactile_moe": True, **{f"tactile_moe_{k}": v for k, v in moe.items()}}),
+        sense_drop_prob=sense_drop_prob,
     )
     ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1495,6 +1497,24 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
     _CONFIGS.append(_openvitac_dagger_config(
         f"pi05_vision_{_task}_dagger{_sfx}_moe", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
         tactile_mode=None, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999", moe=_MOE))
+
+# Per-sense MoE (docs/moe.md): one expert per sense (top camera, gripper camera, touch), router taught by the measured reduction of the action error, and random sense subsets in training so that each
+# sense's contribution can be measured on the trained policy (scripts/sense_contribution.py).
+#   _sense         main model
+#   _sense_nodrop  without random subsets: does making the policy measurable cost success?
+#   pi05_vision_*_sense   same with the two cameras only
+_SENSE = {"per_sense": True, "solo_weight": 0.1, "utility_weight": 0.01, "balance_weight": 0.001}
+for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None), ("gear_assembly", _SEL)):
+    _sfx = "_sel" if _task == "gear_assembly" else ""
+    for _pre, _suf, _drop, _kw in (
+        ("openvtla", "sense", 0.3, {}),
+        ("openvtla", "sense_nodrop", 0.0, {}),
+        ("pi05_vision", "sense", 0.3,
+         {"tactile_mode": None, "base_ckpt": f"./checkpoints/pi05_vision_{_task}/baseline/19999"}),
+    ):
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"{_pre}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+            moe=_SENSE, sense_drop_prob=_drop, **_kw))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 

@@ -43,20 +43,20 @@ def txt(x, y, s, fs=10, c=INK, ha="center", w="normal", **k):
 
 
 # ---------------------------------------------------------------- panel (a)
-txt(2, 85.8, "(a)  Evidence-typed MoE on top of $\\pi_{0.5}$", 15, ha="left", w="bold")
-ax.add_patch(FancyBboxPatch((80, 15.5), 54.5, 55.5, boxstyle="round,pad=0,rounding_size=1.6", fc="#f6f7f9", ec=LINE, lw=1.3, ls=(0, (5, 3)), zorder=0))
-txt(107, 17.4, "Evidence MoE (new, trained)", 11.5, MUTE, w="bold")
+txt(2, 85.8, "(a)  Per-sense MoE on top of $\\pi_{0.5}$", 15, ha="left", w="bold")
+ax.add_patch(FancyBboxPatch((80, 24), 54.5, 47, boxstyle="round,pad=0,rounding_size=1.6", fc="#f6f7f9", ec=LINE, lw=1.3, ls=(0, (5, 3)), zorder=0))
+txt(107, 26.3, "Per-sense MoE (new, trained)", 11.5, MUTE, w="bold")
 
 yh, yw, yt, ya = 55, 44, 33, 23
 im = Image.open(sys.argv[1] if len(sys.argv) > 1 else "/workspace/openpi_data/presentation_videos/stills/03_gear_touch_ablation_a.jpg").convert("RGB")
-crops = [(im.crop((28, 0, 228, 200)), yh, HEAD, "Head camera"), (im.crop((286, 0, 486, 200)), yw, WRIST, "Wrist camera")]
+crops = [(im.crop((28, 0, 228, 200)), yh, HEAD, "Top view"), (im.crop((286, 0, 486, 200)), yw, WRIST, "Gripper view")]
 for c, y, col, name in crops:
     ax.imshow(c, extent=(3, 11.4, y - 4.2, y + 4.2), zorder=3, aspect="auto")
     ax.add_patch(Rectangle((3, y - 4.2), 8.4, 8.4, fill=False, ec=col, lw=2.4, zorder=4))
 for i, c in enumerate((im.crop((514, 0, 600, 98)), im.crop((514, 102, 600, 200)))):
     ax.imshow(c, extent=(3 + i * 4.4, 7 + i * 4.4, yt - 2.6, yt + 2.6), zorder=3, aspect="auto")
     ax.add_patch(Rectangle((3 + i * 4.4, yt - 2.6), 4, 5.2, fill=False, ec=TOUCH, lw=2.4, zorder=4))
-txt(1.5, yh, "Head", 10.5, HEAD, w="bold", rotation=90); txt(1.5, yw, "Wrist", 10.5, WRIST, w="bold", rotation=90)
+txt(1.5, yh, "Top view", 10.5, HEAD, w="bold", rotation=90); txt(1.5, yw, "Gripper view", 10.5, WRIST, w="bold", rotation=90)
 txt(1.5, yt, "Touch", 10.5, TOUCH, w="bold", rotation=90); txt(7.2, yt - 4.1, "2 fingers, last 4 frames", 9, MUTE)
 
 box(16, yw - 4.2, 11, yh - yw + 8.4, "SigLIP", "image\nencoder", fs=12)
@@ -82,15 +82,11 @@ for y, c, x, yy in ((yh, HEAD, 39.2, 72.5), (yw, WRIST, 40.6, 70.2), (yt, TOUCH,
     ax.add_patch(Circle((x, y), .5, fc=c, ec="none", zorder=6))
 
 # evidence rails
-box(93, yh - 3.6, 19, 7.2, "Expert 1: head", "reads head camera only", HEAD, tint(HEAD, .10), 11)
-box(93, yw - 3.6, 19, 7.2, "Expert 2: wrist", "reads wrist camera only", WRIST, tint(WRIST, .10), 11)
-box(93, yt - 3.6, 19, 7.2, "Expert 3: touch", "reads touch only", TOUCH, tint(TOUCH, .10), 11)
-box(93, ya - 3.6, 19, 7.2, "Expert 4: joint", "reads all evidence", ALL, tint(ALL, .10), 11)
+box(93, yh - 3.6, 19, 7.2, "Expert 1: top view", "reads the top camera only", HEAD, tint(HEAD, .10), 11)
+box(93, yw - 3.6, 19, 7.2, "Expert 2: gripper view", "reads the gripper camera only", WRIST, tint(WRIST, .10), 11)
+box(93, yt - 3.6, 19, 7.2, "Expert 3: touch", "reads the touch sensors only", TOUCH, tint(TOUCH, .10), 11)
 for y, c, x in ((yh, HEAD, 82.2), (yw, WRIST, 83.6), (yt, TOUCH, 85)):
     line([(36, y), (93, y)], c, lw=2.4, z=1.2)
-for y, c, x, d in ((yh, HEAD, 82.2, 1.2), (yw, WRIST, 83.6, 0), (yt, TOUCH, 85, -1.2)):
-    line([(x, y), (x, ya + d), (93, ya + d)], c, lw=1.5, z=1.1)
-    ax.add_patch(Circle((x, y), .5, fc=c, ec="none", zorder=6))
 txt(61, yh + 1.9, "raw evidence, before the VLM mixes the senses", 10, MUTE, style="italic")
 
 # h, router
@@ -98,8 +94,8 @@ yh0 = 74
 line([(75, yh0), (124.4, yh0)], Q, 2.4); txt(79, yh0 + 1.9, "$h$", 14, w="bold")
 box(93, 62, 19, 6.6, "Router", "softmax, keep top 2", INK, "white", 11.5)
 line([(89, yh0), (89, 66.4), (93, 66.4)], Q, 1.8, z=1.6); ax.add_patch(Circle((89, yh0), .5, fc=Q, zorder=6))
-line([(89, 66.4), (89, ya + 2.6), (93, ya + 2.6)], Q, 1.5, ls=(0, (3, 2)), z=1.6)
-for y in (yh, yw, yt):
+line([(89, 66.4), (89, yt + 2.3), (93, yt + 2.3)], Q, 1.5, z=1.6)
+for y in (yh, yw):
     line([(89, y + 2.3), (93, y + 2.3)], Q, 1.5, z=1.6)
 txt(87.9, 49.6, "query", 9.5, INK, rotation=90)
 line([(86.6, yt), (86.6, 63.8), (93, 63.8)], TOUCH, 1.5, z=1.4); ax.add_patch(Circle((86.6, yt), .5, fc=TOUCH, zorder=6))
@@ -108,7 +104,7 @@ line([(86.6, yt), (86.6, 63.8), (93, 63.8)], TOUCH, 1.5, z=1.4); ax.add_patch(Ci
 xg = 118.6
 line([(112, 65.3), (xg, 65.3), (xg, 62)], INK, 1.5)
 txt(xg, 67.6, "weights $w$\n(example)", 9.2, MUTE, linespacing=1.1)
-for y, c, g in ((yh, HEAD, 0), (ya, ALL, 0), (yt, TOUCH, .65), (yw, WRIST, .35)):  # unused first, below the used
+for y, c, g in ((yh, HEAD, 0), (yt, TOUCH, .65), (yw, WRIST, .35)):  # unused first, below the used
     on = g > 0
     line([(112, y), (xg - 2.1, y)], c if on else LINE, 2 if on else 1.3, arrow=False)
     ax.add_patch(Circle((xg, y), 2.1, fc=tint(c, .25 + g) if on else "white", ec=c if on else LINE, lw=1.8, zorder=5))
@@ -137,19 +133,19 @@ box(39, y0 - 3, 12, 6, "SwiGLU", "feed-forward", fs=11); line([(34, y0), (39, y0
 box(56, y0 - 3, 12, 6, "Output $O_e$", "init = 0", fs=11); line([(51, y0), (56, y0)]); line([(68, y0), (71.5, y0)])
 txt(74, y0, "$O_e z_e$", 11.5)
 
-txt(80, 10.2, "(c)  Router training: tell the phases apart, do not prescribe a sense", 13.5, ha="left", w="bold")
-ex = ((HEAD, "head"), (WRIST, "wrist"), (TOUCH, "touch"), (ALL, "joint"))
-for k, (name, vals) in enumerate((("free space", (.5, .35, .03, .12)), ("in contact", (.08, .37, .4, .15)))):
-    y = 5 - 4.6 * k; x = 90
-    txt(89, y, name, 10.5, ha="right")
-    for (c, n), v in zip(ex, vals):
-        ax.add_patch(Rectangle((x, y - 1.4), 22 * v, 2.8, fc=tint(c, .75), ec="white", lw=1.5, zorder=4)); x += 22 * v
-x = 90
-for c, n in ex:
-    ax.add_patch(Rectangle((x, -5.6), 1.4, 1.4, fc=tint(c, .75), zorder=4)); txt(x + 1.9, -4.9, n, 9.2, MUTE, ha="left"); x += 6.4
-txt(115.5, 5.2, "$\\mathcal{L} = \\mathcal{L}_{flow} + \\lambda_{1} H(\\mathrm{phase}\\,|\\,\\mathrm{expert}) + \\lambda_{2}(\\log E - H(\\mathrm{expert}))$", 10.8, ha="left")
-txt(115.5, .6, "Routing must differ between phases. Which expert\nserves which phase is decided by the flow loss.", 10, MUTE, ha="left", linespacing=1.35)
-txt(115.5, -4.9, "Bars and weights are illustrative, not measured.", 9.2, MUTE, ha="left", style="italic")
+txt(80, 10.2, "(c)  How the contribution of each sense is learned and measured", 13.5, ha="left", w="bold")
+txt(80, 6.4, "Training", 11, ha="left", w="bold")
+txt(80, 3.2, "Router target: how much each expert alone\nreduces the action error", 10, MUTE, ha="left", linespacing=1.35)
+txt(80, -1.4, "30% of samples keep only a random\nsubset of the senses", 10, MUTE, ha="left", linespacing=1.35)
+txt(112, 6.4, "Measurement", 11, ha="left", w="bold")
+txt(112, 3.2, "Run the policy on all 8 subsets\nof the 3 senses", 10, MUTE, ha="left", linespacing=1.35)
+txt(112, -1.4, "Contribution = average drop in action error\nwhen the sense is added (Shapley value)", 10, MUTE, ha="left", linespacing=1.35)
+x0 = 147
+for k, (c, n, v) in enumerate(((HEAD, "top", 3), (WRIST, "gripper", 6), (TOUCH, "touch", 4.5))):
+    ax.add_patch(Rectangle((x0 + 3.6 * k, -2), 2.4, v, fc=tint(c, .75), zorder=4)); txt(x0 + 1.2 + 3.6 * k, -3.3, n, 7.8, MUTE)
+ax.plot([x0 - .8, x0 + 10.6], [-2, -2], color=MUTE, lw=1)
+txt(x0 + 4.8, 6.6, "contribution", 9.2, INK)
+txt(158, -6.4, "Weights in (a) and bars in (c) are illustrative, not measured.", 9, MUTE, ha="right", style="italic")
 
 for ext in ("png", "svg", "pdf"):
     fig.savefig(OUT.with_suffix(f".{ext}"), dpi=200)

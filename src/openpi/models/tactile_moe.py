@@ -47,6 +47,26 @@ def expert_sources(views: tuple[str, ...], *, touch: bool, typed: bool) -> tuple
     return (*((v,) for v in views), (TOUCH,) if touch else everything, everything)
 
 
+def utility_losses(p, c, residual, present, *, solo_weight: float, utility_weight: float, block: int = 10):
+    """Teach experts and router from the measured usefulness of each sense. All [b, T, E] over action tokens/experts.
+
+    c [b, T, E, A]: velocity correction of each expert alone; residual [b, T, A]: target velocity minus the base
+    model's (stop-gradient); present [b, E]: expert's sense is in the input.
+    gain_e = |residual|^2 - |residual - c_e|^2 is how much expert e alone reduces the squared action error."""
+    present = present[:, None].astype(jnp.float32)
+    gain = jnp.mean(2 * residual[:, :, None] * c - jnp.square(c), axis=-1)
+    solo = -jnp.sum(gain * present, axis=-1) / jnp.maximum(jnp.sum(present, axis=-1), 1.0)
+    # the gain of a single token is dominated by the sampled flow noise: average over blocks of the action chunk
+    g = jax.lax.stop_gradient(gain)
+    b, t, e = g.shape
+    if t % block == 0:
+        g = jnp.repeat(jnp.mean(g.reshape(b, t // block, block, e), axis=2), block, axis=1)
+    scale = jnp.sqrt(jnp.mean(jnp.square(g))) + 1e-8
+    target = jax.nn.softmax(jnp.where(present > 0, g / scale, -1e9), axis=-1)
+    ce = -jnp.sum(target * jnp.log(p + 1e-8) * present, axis=-1)
+    return solo_weight * solo + utility_weight * ce
+
+
 def _rms_norm(x, eps: float = 1e-6):
     x = x.astype(jnp.float32)
     return x * jax.lax.rsqrt(jnp.mean(jnp.square(x), axis=-1, keepdims=True) + eps)
@@ -123,6 +143,11 @@ class EvidenceMoE(nnx.Module):
             self.router_bias = zeros(router_width)
             self.router_out = nnx.Param(0.01 * jax.random.normal(rngs.params(), (router_width, n), jnp.float32))
 
+    def present(self, sources):
+        """[b, E]: at least one of the expert's sources is in the input."""
+        any_ = {s: jnp.any(m, axis=1) for s, (_, m) in sources.items()}
+        return jnp.stack([jnp.any(jnp.stack([any_[s] for s in e]), axis=0) for e in self.experts], axis=1)
+
     def _route(self, h, sources, *, train: bool):
         """Router softmax p and top-k weights w, both [b, T, E]."""
         n = len(self.experts)
@@ -140,6 +165,8 @@ class EvidenceMoE(nnx.Module):
             logits = nnx.gelu(x + self.router_bias.value) @ self.router_out.value
         if self.knockout and not train:
             logits = logits.at[..., np.asarray(self.knockout)].set(-1e9)
+        # never route to an expert whose evidence is missing (if all are missing: their null tokens, evenly)
+        logits = jnp.where(self.present(sources)[:, None], logits, -1e9)
         p = jax.nn.softmax(logits, axis=-1)
         if self.router == "uniform":
             return p, p
@@ -148,7 +175,8 @@ class EvidenceMoE(nnx.Module):
         return p, w / jnp.sum(w, axis=-1, keepdims=True)
 
     def __call__(self, h, sources, *, train: bool = False):
-        """h: [b, T, D]; sources: name -> (tokens [b, s, d], mask [b, s]). Returns (residual [b, T, D], p [b, T, E])."""
+        """h: [b, T, D]; sources: name -> (tokens [b, s, d], mask [b, s]). Returns (residual [b, T, D],
+        {"p": router softmax [b, T, E], "w": top-k weights [b, T, E], "solo": unweighted expert outputs [b, T, E, D]})."""
         dtype = h.dtype
         b, t, _ = h.shape
         n, heads = len(self.experts), self.num_heads
@@ -186,5 +214,6 @@ class EvidenceMoE(nnx.Module):
         p, w = self._route(h, sources, train=train)
         if GATE_HOOK is not None:
             jax.debug.callback(GATE_HOOK, w)
-        delta = jnp.einsum("bte,betw,ewd->btd", w, z, self.out.value)
-        return delta.astype(dtype), p
+        solo = jnp.einsum("betw,ewd->bted", z, self.out.value)
+        delta = jnp.einsum("bte,bted->btd", w, solo)
+        return delta.astype(dtype), {"p": p, "w": w, "solo": solo}

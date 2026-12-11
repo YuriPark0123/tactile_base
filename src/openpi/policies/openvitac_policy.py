@@ -188,6 +188,21 @@ class OpenViTacInputs(transforms.DataTransformFn):
             closed = float(np.asarray(data["observation/state"])[7]) < self.contact_gripper_open
             inputs["contact"] = np.float32(closed) * self._probe_contact(tokens)
 
+        # Evaluation only: remove senses from the policy input, e.g. OPENPI_DROP_SENSES=grip,touch (docs/moe.md). Only
+        # meaningful for models trained with sense dropout (Pi0Config.sense_drop_prob).
+        drop = os.environ.get("OPENPI_DROP_SENSES")
+        if drop and "observation/tactile_index" not in data:
+            for s in drop.split(","):
+                match s.strip():
+                    case "top":
+                        inputs["image_mask"]["base_0_rgb"] = np.False_
+                    case "grip":
+                        inputs["image_mask"]["left_wrist_0_rgb"] = np.False_
+                    case "touch":
+                        inputs["tactile_mask"] = np.False_
+                    case _:
+                        raise ValueError(f"Unknown sense in OPENPI_DROP_SENSES: {s!r}")
+
         if "actions" in data:
             inputs["actions"] = np.asarray(data["actions"], dtype=np.float32)
         if "prompt" in data:

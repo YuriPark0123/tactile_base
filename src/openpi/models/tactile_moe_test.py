@@ -142,3 +142,78 @@ def test_trainable():
                                tactile_tokens=18, tactile_moe=True)
     frozen = nnx.state(nnx.eval_shape(cfg.create, jax.random.key(0)), nnx.All(nnx.Param, cfg.get_freeze_filter()))
     assert all("tactile_moe" not in path for path in frozen.flat_state())
+
+
+def _sense_cfg(*, touch=True, **kw):
+    return _pi0(tactile_tokens=18 if touch else 0, tactile_moe=True, tactile_moe_width=64, tactile_moe_per_sense=True, **kw)
+
+
+@pytest.mark.parametrize("touch", [True, False])
+def test_removed_sense_has_no_influence(touch):
+    """keep_senses removes a sense from the whole model: its values no longer change the action, the others still do."""
+    model = _sense_cfg(touch=touch).create(jax.random.key(0))
+    key = jax.random.key(1)
+    model.tactile_moe.out.value = jax.random.normal(key, model.tactile_moe.out.value.shape)
+    # SigLIP's output projection is zero-initialized: give the random model image features
+    head = model.PaliGemma.img.head["kernel"]
+    head.value = 0.05 * jax.random.normal(key, head.value.shape, head.value.dtype)
+    b = 2
+    obs = model_obs = _sense_cfg(touch=touch).fake_obs(b)
+    rnd = lambda i, x: jax.random.normal(jax.random.key(i), x.shape, x.dtype)  # noqa: E731
+
+    def perturb(o, s, seed):
+        if s in o.images:
+            return dataclasses.replace(o, images={**o.images, s: rnd(seed, o.images[s])})
+        return dataclasses.replace(o, tactile=rnd(seed, o.tactile))
+
+    senses = model.senses()
+    assert len(senses) == (3 if touch else 2) and len(model.tactile_moe.experts) == len(senses)
+    act = lambda o: np.asarray(model.sample_actions(key, o, num_steps=1))  # noqa: E731
+    for i, s in enumerate(senses):
+        keep = jnp.ones((b, len(senses)), bool).at[:, i].set(False)
+        a, c = perturb(model_obs, s, 3), perturb(model_obs, s, 4)
+        assert np.abs(act(a) - act(c)).max() > 1e-4, s
+        np.testing.assert_allclose(act(model.keep_senses(a, keep)), act(model.keep_senses(c, keep)), atol=1e-6, err_msg=s)
+    nothing = model.keep_senses(obs, jnp.zeros((b, len(senses)), bool))
+    assert np.all(np.isfinite(act(nothing)))
+
+
+def test_router_skips_removed_senses():
+    cfg = _sense_cfg()
+    model = cfg.create(jax.random.key(0))
+    obs = model.keep_senses(cfg.fake_obs(2), jnp.array([[True, False, True], [False] * 3]))
+    src = model._moe_sources(obs, model._embed_images_text(obs), obs.tactile)  # noqa: SLF001
+    p, w = model.tactile_moe._route(jnp.ones((2, 8, 64)), src, train=True)  # noqa: SLF001
+    assert np.all(np.asarray(w)[0, :, 1] == 0) and np.all(np.asarray(p)[0, :, 1] < 1e-6)
+    np.testing.assert_allclose(np.asarray(w).sum(-1), 1.0, atol=1e-5)
+
+
+def test_utility_target_prefers_the_useful_expert():
+    r = jax.random.normal(jax.random.key(0), (4, 10, 6))
+    c = jnp.stack([0 * r, 0.8 * r, -0.5 * r], axis=2)  # useless, useful, harmful
+    present = jnp.ones((4, 3), bool)
+    loss = lambda logits: jnp.mean(moe.utility_losses(  # noqa: E731
+        jax.nn.softmax(jnp.broadcast_to(logits, (4, 10, 3))), c, r, present, solo_weight=0.0, utility_weight=1.0))
+    logits = jnp.zeros(3)
+    for _ in range(200):
+        logits = logits - 1.0 * jax.grad(loss)(logits)
+    assert int(jnp.argmax(logits)) == 1 and int(jnp.argmin(logits)) == 2
+    solo = moe.utility_losses(jnp.ones((4, 10, 3)) / 3, c, r, jnp.array([[False, True, False]] * 4), solo_weight=1.0,
+                              utility_weight=0.0)
+    np.testing.assert_allclose(solo, -np.mean((1 - 0.04) * np.asarray(r) ** 2, -1), rtol=1e-4)
+
+
+def test_sense_model_trains_from_the_base_model():
+    kw = {"tactile_moe_solo_weight": 0.1, "tactile_moe_utility_weight": 0.01, "tactile_moe_balance_weight": 0.001}
+    cfg = _sense_cfg(sense_drop_prob=0.5, **kw)
+    model = cfg.create(jax.random.key(0))
+    obs, act, key = cfg.fake_obs(8), cfg.fake_act(8), jax.random.key(2)
+    keep = np.asarray(model._random_senses(jax.random.key(1), 4000))  # noqa: SLF001
+    assert abs((~keep.all(1)).mean() - 0.5) < 0.03
+    assert np.ptp(keep[~keep.all(1)].mean(0)) < 0.06
+    model.tactile_moe.out.value = 0.01 * jax.random.normal(key, model.tactile_moe.out.value.shape)
+    grads = traverse_util.flatten_dict(nnx.grad(lambda m: jnp.mean(m.compute_loss(key, obs, act, train=True)))(
+        model).to_pure_dict(), sep="/")
+    assert all(np.all(np.isfinite(v)) for v in grads.values())
+    assert np.all(np.abs(grads["tactile_moe/out"]).max(axis=(1, 2)) > 0)
+    assert np.abs(grads["tactile_moe/router_out"]).max() > 0

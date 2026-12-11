@@ -1,88 +1,85 @@
-# 증거별 MoE (Evidence-typed Mixture of Experts)
+# 감각별 MoE (per-sense Mixture of Experts)
 
 ![architecture](figures/moe_architecture.png)
 
-**질문:** 접촉 조작에서 시각과 촉각을 언제, 무엇을 위해 쓰는가. 이 모델은 그 역할 분담을 router가 학습하게 하고, 학습한 분담을
-직접 읽을 수 있게 만든 것입니다. 아직 학습 전이라 성능 결과는 없습니다.
+**질문:** 접촉 조작에서 top view, gripper view, 촉각이 행동에 각각 얼마나, 어느 순간에 기여하는가.
+아직 학습 전이라 성능과 기여도 결과는 없습니다.
 
-## 설계 근거 (우리 결과에서)
+## 왜 이렇게 설계했나
 
-| 관찰 ([results.md](results.md)) | 설계 |
+| 우리 결과 ([results.md](results.md)) | 설계 |
 |---|---|
-| 촉각을 고정하면 gear 18→0, chip 19→4인데 can 16→13, USB 14→13 (20회): 촉각이 필요한 결정이 task마다 다름 | 감각별 expert를 두고 행동 토큰마다 router가 선택 |
-| 촉각을 강제하는 loss(margin, attention 하한 등)는 DAgger보다 낮음 | 어느 감각을 쓰라고 지시하지 않는 router loss |
-| 유용한 카메라가 task마다 다름 (gear 머리 차단, can 손목 차단이 유리) | 머리와 손목 카메라를 다른 expert로 분리 |
-| 접촉 중 카메라를 모두 끄면 거의 실패 | 감각을 끄지 않고 residual로 더함. 결합 expert도 둠 |
-| 카메라 차단의 이득이 vision-only에도 나타남 | 같은 구조의 vision-only 대조군을 처음부터 포함 |
+| 촉각을 고정하면 gear 18→0, chip 19→4, can 16→13, USB 14→13 (20회): 촉각이 필요한 정도가 task마다 다름 | 행동 토큰마다 감각을 고르는 router |
+| 촉각을 강제하는 방법은 DAgger를 안정적으로 넘지 못함 | 어느 감각을 쓰라고 지시하지 않고, **실제로 행동 오차를 줄인 감각**을 router의 정답으로 씀 |
+| 가렸을 때 유리한 카메라가 task마다 다름 (gear top, can gripper) | 두 카메라를 다른 expert로 분리 |
+| 촉각 고정 실험은 정책이 본 적 없는 입력이라 해석이 제한됨 | 학습 때 감각을 무작위로 빼서, 감각이 빠진 입력도 정책이 다룰 수 있게 함 |
 
 ## 구조 (`src/openpi/models/tactile_moe.py`)
 
-1. action expert의 출력 `h`(행동 토큰 50개)가 query입니다.
-2. expert 4개가 각자 허용된 증거만 cross-attention으로 읽습니다: 머리 카메라 / 손목 카메라 / 촉각 / 전부.
-   - 증거는 **VLM에 들어가기 전** 토큰입니다(SigLIP 이미지 토큰, AnyTouch 2 토큰 18개). VLM 출력은 이미지 위치에도 촉각이 섞여
-     있어서 "시각만 보는 expert"를 정의할 수 없습니다.
-   - 단, query `h`는 기존 pi0.5처럼 모든 입력을 본 값입니다. expert가 나뉘는 것은 "추가로 읽는 증거"입니다.
-3. router가 `h`와 손가락별 평균 촉각을 보고 행동 토큰마다 상위 2개 expert를 고릅니다.
-4. 가중합을 `h`에 더한 뒤 기존 action head로 속도를 냅니다. expert 출력층은 0에서 시작하므로 학습 시작점이 기존 모델과 같습니다.
+1. 기존 OpenVTLA(pi0.5)는 그대로 두고, action expert의 출력 `h`를 query로 씁니다.
+2. expert 3개가 자기 감각만 다시 읽습니다: top view, gripper view, 촉각. 감각이 섞이기 전, VLM 이전 토큰을 씁니다.
+3. router가 행동 토큰마다 상위 2개를 골라 가중합하고 `h`에 더합니다. 출력층은 0에서 시작하므로 학습 시작점이 기존 모델과 같습니다.
 
-**학습 loss:** `flow loss + 0.01 * H(접촉 단계 | expert) + 0.001 * (log E - H(expert))`
-- 둘째 항: expert를 알면 접촉 단계(비접촉/접촉)를 알 수 있게 합니다. 단계마다 router가 달라지게 할 뿐, 어느 단계에 어느 감각을
-  쓸지는 정하지 않습니다. 접촉 라벨은 기존 접촉 판별기에서 오고, 학습 때만 씁니다.
-- 셋째 항: 안 쓰이는 expert가 생기지 않게 하는 약한 항입니다. 균등 사용을 강요하지 않도록 작게 뒀습니다.
-- 두 항의 gradient는 router에만 갑니다. 로그에 찍히는 loss에는 이 항들이 포함되므로 일반 DAgger의 loss와 바로 비교하면 안 됩니다.
+**학습에서 추가한 것**
+- **router 정답 (0.01):** expert 하나만 썼을 때 줄어드는 행동 오차를 재고, 많이 줄인 expert를 고르도록 가르칩니다.
+- **expert 단독 loss (0.1):** 각 expert가 자기 감각만으로 남은 행동 오차를 줄이게 합니다.
+- **감각 빼기 (30%):** 샘플의 30%는 감각의 무작위 부분집합만 입력에 남깁니다. 본체와 expert 모두에서 뺍니다.
+- 안 쓰이는 expert를 막는 약한 항(0.001). 로그의 loss에는 이 항들이 포함되므로 일반 DAgger의 loss와 바로 비교하면 안 됩니다.
 
-## 참고한 논문과의 차이
+## 기여도 측정 (`scripts/sense_contribution.py`)
 
-| 논문 | 가져온 것 | 다른 점 |
-|---|---|---|
-| [ForceVLA](https://arxiv.org/abs/2505.22159) (NeurIPS 2025) | VLM 뒤에서 융합하고 행동 토큰에 더하는 위치, expert 4개 | expert별로 읽는 증거를 나눔, 증거를 VLM 이전 토큰에서 가져옴, top-1 대신 top-2, 0 초기화 |
-| [MoDE-VLA](https://arxiv.org/abs/2603.08122) (arXiv 2026) | 힘/촉각을 residual로 주입 | 위와 같음 |
-| [Multi-Modal Policy Consensus](https://arxiv.org/abs/2509.23468) (arXiv 2025) | 감각별 expert와 router | 정책 여러 개를 합치지 않고 VLA 하나에 residual로 붙임 |
-| Mod-Squad (CVPR 2023) | 상호정보량으로 expert를 특화 | task 대신 접촉 단계와의 상호정보량 |
+router 비중은 기여도가 아닙니다. 본체도 모든 감각을 보기 때문입니다. 그래서 입력에서 직접 빼서 잽니다.
+- 감각 3개의 부분집합 8가지로 같은 프레임을 돌려 행동 오차를 잽니다.
+- 기여도 = 그 감각을 더했을 때 줄어드는 오차를, 더하는 순서 전체에 대해 평균한 값 (Shapley value).
+- 세 기여도의 합은 "감각이 없을 때의 오차 - 모두 있을 때의 오차"와 정확히 같습니다. 음수면 그 감각이 행동을 나쁘게 만든 것입니다.
 
-논문의 공식 코드를 재현한 것이 아니라 새로 구현한 것입니다.
+```bash
+uv run scripts/sense_contribution.py --config openvtla_gear_assembly_dagger_sel_sense --ckpt <.../4999> --episode 0 --out contrib
+# contrib.png: 접촉 상태별 기여도 / contrib_ep0.png: 시간에 따른 기여도 / contrib.json: 수치와 95% 구간
+OPENPI_DROP_SENSES=touch uv run scripts/serve_policy.py ...   # 시뮬레이터에서 감각을 뺀 성공률 (top, grip, touch)
+```
 
-## 실험 (같은 데이터, 같은 시작 체크포인트, 5k step)
+**한계**
+- 기본 프레임은 학습에 쓴 데이터입니다. 접촉 상태끼리 비교하는 용도이고 성능의 근거는 아닙니다. 학습에 안 쓴 데이터는 `--repo`로 넣습니다.
+- 오차는 전문가 행동과의 차이이지 성공률이 아닙니다. 성공률 기여는 `OPENPI_DROP_SENSES` 평가로 따로 확인해야 합니다.
+- 촉각을 눌림과 전단으로 나누지 않습니다. AnyTouch 2 토큰에는 둘이 섞여 있습니다. 공개 체크포인트의 힘 예측기를 캐시에 붙여 보니
+  수직 힘은 쓸 만했지만(세게 쥔 chip 구분 AUROC 0.90), 전단은 무거운 캔과 빈 캔을 구분하지 못했습니다(0.50~0.59).
 
-| config 접미사 | 내용 | 답하는 질문 |
+## 학습할 모델 (같은 데이터, 같은 시작 체크포인트, 5k step)
+
+| config | 내용 | 답하는 질문 |
 |---|---|---|
 | `openvtla_<task>_dagger[_sel]` (기존) | 일반 DAgger | 기준 |
-| **`..._moe`** | 제안 방법 | DAgger를 넘는가 |
-| **`pi05_vision_..._moe`** | expert와 router 모두 촉각 없음 | 이득이 촉각 덕분인가 |
-| `..._moe_dense` | 같은 expert, router 없이 똑같은 비중 | 선택이 중요한가, 파라미터가 늘어서인가 |
-| `..._moe_untyped` | 모든 expert가 전부 읽음 (ForceVLA 방식) | 증거를 나누는 것이 중요한가 |
-| `..._moe_nomi` | 접촉 단계 loss 없음 | router loss가 필요한가 |
+| **`..._sense`** | 본 모델 | 감각별 기여도, DAgger보다 나은가 |
+| **`..._sense_nodrop`** | 감각 빼기 없음 | 기여도를 재려고 감각을 뺀 것이 성능을 떨어뜨리는가 |
+| `pi05_vision_..._sense` | 카메라 2개만 | 성능 이득이 있다면 촉각 덕분인가 |
 
-**판정 기준 (학습 전에 정함):**
-- 방법이 효과가 있다: 같은 seed 평가에서 `_moe`가 일반 DAgger보다 높고, 학습 seed 42와 43에서 모두 그렇다.
-- 그 효과가 촉각 덕분이다: OpenVTLA의 상승폭이 vision-only의 상승폭보다 크고, 촉각 expert를 끄면 성공률이 떨어진다.
-- 50회 평가의 95% 오차는 최대 ±14%p입니다. 몇 %p 차이는 50회로 구분되지 않으므로 100회 이상과 seed 2개가 필요합니다.
-- chip, gear는 DAgger가 이미 86~88%라 오를 여지가 작습니다. USB(73%)와 can(79%)이 주된 비교 대상입니다.
+카메라를 빼고 학습한 이전 실험에서 USB 성능이 떨어진 적이 있습니다(73→58%). `_sense`에서도 같은 일이 생길 수 있어 `_nodrop`을 함께
+돌립니다. 50회 평가의 95% 오차는 최대 ±14%p라, 몇 %p 차이로 우열을 말할 수 없습니다.
 
 ## B200 학습
 
 ```bash
 cd tactile_base && git pull
 export HF_LEROBOT_HOME=/path/to/lerobot OPENPI_DATA_HOME=/path/to/openpi_cache
-UPLOAD=1 bash scripts/train_moe.sh              # 1단계: 제안 방법 + vision-only, 4 task (8개)
-SEED=43 UPLOAD=1 bash scripts/train_moe.sh      # 1단계가 DAgger를 넘으면 seed 재현
-STAGE=2 UPLOAD=1 bash scripts/train_moe.sh      # 구성 요소 비교 (12개)
-# 일부만: CONFIGS="openvtla_insert_USB_dagger_moe pi05_vision_insert_USB_dagger_moe" UPLOAD=1 bash scripts/train_moe.sh
+UPLOAD=1 bash scripts/train_moe.sh              # _sense, _sense_nodrop, 4 task (8개)
+STAGE=2 UPLOAD=1 bash scripts/train_moe.sh      # vision-only 대조군 (4개)
+# 일부만: CONFIGS="openvtla_gear_assembly_dagger_sel_sense" UPLOAD=1 bash scripts/train_moe.sh
 ```
 
-- 새로 설치할 라이브러리는 없습니다. 데이터와 시작 체크포인트는 스크립트가 HF에서 받습니다.
-- 끝난 모델은 건너뛰고, 중단된 모델은 이어서 학습하고, 하나가 실패해도 다음으로 넘어갑니다. `DRY=1`이면 목록만 출력합니다.
-- `UPLOAD=1`은 HF 로그인이 필요합니다. 이름: `yrpark/openvtla-<task>-dagger[_sel]_moe-r1` (seed 43은 `-r1_s43`).
+- 새 라이브러리나 데이터 변환은 필요 없습니다. 데이터와 시작 체크포인트는 스크립트가 HF에서 받습니다.
+- 끝난 모델은 건너뛰고, 중단되면 이어서 합니다. `DRY=1`이면 목록만, `SEED=43`이면 seed를 바꿔 돌립니다.
+- HF 이름: `yrpark/openvtla-<task>-dagger[_sel]_sense-r1`.
 
-## 분석
+## 관련 연구
 
-```bash
-# 접촉 상태별로 어느 expert를 쓰는가 + expert를 하나씩 껐을 때 행동 변화
-uv run scripts/moe_routing.py --config openvtla_insert_USB_dagger_moe --ckpt <.../4999> --out r.json
-# 시뮬레이터 평가에서 expert 끄기 (0 머리, 1 손목, 2 촉각, 3 결합)
-OPENPI_MOE_KNOCKOUT=2 uv run scripts/serve_policy.py --port 8000 policy:checkpoint --policy.config <config> --policy.dir <.../4999>
-```
+| 논문 | 같은 점 | 다른 점 |
+|---|---|---|
+| [ForceVLA](https://arxiv.org/abs/2505.22159) (NeurIPS 2025) | VLM 뒤에서 MoE로 힘을 융합해 행동에 더함 | expert마다 읽는 감각을 하나로 제한 |
+| [Multi-Modal Policy Consensus](https://arxiv.org/abs/2509.23468) (arXiv 2025) | 감각별 expert와 router | 정책 여러 개가 아니라 VLA 하나에 residual로 추가 |
+| [MoDE-VLA](https://arxiv.org/abs/2603.08122) (arXiv 2026) | 힘과 촉각을 residual로 추가 | 시각도 expert로 두고 함께 고름 |
 
-router 비중만으로 "촉각을 썼다"고 말할 수 없습니다. expert를 껐을 때의 성공률 변화와 함께 봐야 합니다.
+감각별 expert와 router, Shapley value는 각각 이미 있는 방법입니다. 새로 한 것은 행동 오차 감소량으로 router를 가르치고, 같은 정책에서
+감각별 기여도를 잴 수 있게 학습한 조합입니다. 관련 연구를 모두 조사한 것은 아니라 최초라고 말할 수는 없습니다.
 
-테스트: `JAX_PLATFORMS=cpu uv run pytest src/openpi/models/tactile_moe_test.py`. 그림: `docs/figures/draw_moe.py`.
+이전 버전(`_moe`, `_moe_nomi`, `_moe_untyped`, `_moe_dense`: 결합 expert 포함, 접촉 단계 loss)의 config도 남아 있지만 학습 목록에는 없습니다.

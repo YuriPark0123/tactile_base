@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Train the evidence-typed MoE models (docs/moe.md) one after another. Run from the repo root on the B200.
-#   bash scripts/train_moe.sh                 # stage 1: proposed model + vision-only control, 4 tasks
-#   STAGE=2 bash scripts/train_moe.sh         # stage 2: ablations (dense, untyped, nomi), 4 tasks
-#   CONFIGS="openvtla_insert_USB_dagger_moe" SEED=43 bash scripts/train_moe.sh
+# Train the per-sense MoE models (docs/moe.md) one after another. Run from the repo root on the B200.
+#   bash scripts/train_moe.sh                 # stage 1: per-sense MoE (_sense) and its _nodrop control, 4 tasks
+#   STAGE=2 bash scripts/train_moe.sh         # stage 2: vision-only per-sense MoE, 4 tasks
+#   CONFIGS="openvtla_insert_USB_dagger_sense" SEED=43 bash scripts/train_moe.sh
 #   DRY=1 ...                                 # only print what would run
 # Env: HF_LEROBOT_HOME, OPENPI_DATA_HOME (required); UPLOAD=1 pushes each finished model to HF (yrpark/...);
 #      MEM (XLA memory fraction, default 0.45), SEED (42), EXTRA (extra train.py flags).
@@ -17,8 +17,8 @@ if [[ -z "${CONFIGS:-}" ]]; then
   CONFIGS=""
   for T in insert_USB gear_assembly empty_can_selection grasp_chip; do
     S=""; [[ $T == gear_assembly ]] && S=_sel
-    if [[ $STAGE == 1 ]]; then CONFIGS+=" openvtla_${T}_dagger${S}_moe pi05_vision_${T}_dagger${S}_moe"
-    else CONFIGS+=" openvtla_${T}_dagger${S}_moe_dense openvtla_${T}_dagger${S}_moe_untyped openvtla_${T}_dagger${S}_moe_nomi"; fi
+    if [[ $STAGE == 1 ]]; then CONFIGS+=" openvtla_${T}_dagger${S}_sense openvtla_${T}_dagger${S}_sense_nodrop"
+    else CONFIGS+=" pi05_vision_${T}_dagger${S}_sense"; fi
   done
 fi
 

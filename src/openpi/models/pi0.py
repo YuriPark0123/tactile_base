@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 
 import einops
@@ -188,10 +189,14 @@ class Pi0(_model.BaseModel):
             source_dims = dict.fromkeys(config.tactile_moe_views, paligemma_config.width)
             if touch:
                 source_dims[_moe.TOUCH] = config.tactile_feature_dim
+            if config.tactile_moe_per_sense:
+                experts = tuple((s,) for s in source_dims)
+            else:
+                experts = _moe.expert_sources(config.tactile_moe_views, touch=touch, typed=config.tactile_moe_typed)
             self.tactile_moe = _moe.EvidenceMoE(
                 query_dim=action_expert_config.width,
                 source_dims=source_dims,
-                experts=_moe.expert_sources(config.tactile_moe_views, touch=touch, typed=config.tactile_moe_typed),
+                experts=experts,
                 top_k=config.tactile_moe_top_k,
                 router=config.tactile_moe_router,
                 width=config.tactile_moe_width,
@@ -200,6 +205,9 @@ class Pi0(_model.BaseModel):
         self.tactile_moe_views = tuple(config.tactile_moe_views)
         self.tactile_moe_mi_weight = float(config.tactile_moe_mi_weight)
         self.tactile_moe_balance_weight = float(config.tactile_moe_balance_weight)
+        self.tactile_moe_solo_weight = float(config.tactile_moe_solo_weight)
+        self.tactile_moe_utility_weight = float(config.tactile_moe_utility_weight)
+        self.sense_drop_prob = float(config.sense_drop_prob)
 
         # This attribute gets automatically set by model.train() and model.eval().
         self.deterministic = True
@@ -322,6 +330,27 @@ class Pi0(_model.BaseModel):
             sources[_moe.TOUCH] = (tactile, einops.repeat(m, "b -> b s", s=tactile.shape[1]))
         return sources
 
+    def senses(self) -> tuple[str, ...]:
+        """Independently removable inputs, in the order used by `keep_senses`."""
+        return (*self.tactile_moe_views, *((_moe.TOUCH,) if self.tactile_tokens > 0 else ()))
+
+    def keep_senses(self, obs: _model.Observation, keep: at.Bool[at.Array, "b n"]) -> _model.Observation:
+        """The observation with the senses where keep is False removed from the whole model (prefix and experts)."""
+        k = {s: keep[:, i] for i, s in enumerate(self.senses())}
+        masks = {n: m & k[n] if n in k else m for n, m in obs.image_masks.items()}
+        new = {"image_masks": masks}
+        if _moe.TOUCH in k:
+            new["tactile_mask"] = k[_moe.TOUCH] if obs.tactile_mask is None else obs.tactile_mask & k[_moe.TOUCH]
+        return dataclasses.replace(obs, **new)
+
+    def _random_senses(self, rng, b: int):
+        """[b, n]: all senses, or (with probability sense_drop_prob) a uniformly sized random proper subset."""
+        n = len(self.senses())
+        r1, r2, r3 = jax.random.split(rng, 3)
+        rank = jnp.argsort(jax.random.uniform(r1, (b, n)), axis=1)
+        subset = rank < jax.random.randint(r2, (b, 1), 0, n)
+        return subset | (jax.random.uniform(r3, (b, 1)) >= self.sense_drop_prob)
+
     def embed_prefix(
         self, obs: _model.Observation, *, train: bool = False, rng: at.KeyArrayLike | None = None
     ) -> tuple[at.Float[at.Array, "b s emb"], at.Bool[at.Array, "b s"], at.Bool[at.Array, " s"]]:
@@ -383,6 +412,9 @@ class Pi0(_model.BaseModel):
     ) -> at.Float[at.Array, "*b ah"]:
         preprocess_rng, noise_rng, time_rng, vision_rng = jax.random.split(rng, 4)
         observation = _model.preprocess_observation(preprocess_rng, observation, train=train)
+        if train and self.sense_drop_prob > 0.0:
+            vision_rng, sense_rng = jax.random.split(vision_rng)
+            observation = self.keep_senses(observation, self._random_senses(sense_rng, observation.state.shape[0]))
 
         batch_shape = actions.shape[:-2]
         noise = jax.random.normal(noise_rng, actions.shape)
@@ -436,9 +468,12 @@ class Pi0(_model.BaseModel):
                 tac_attn["share"] = jnp.mean(kv[0][:, :, 0, 0, 0], axis=0)  # [*b], mean over layers
             h = suffix_out[:, -self.action_horizon :]
             if self.tactile_moe is not None:
-                delta, p = self.tactile_moe(h, self._moe_sources(observation, imgtext, tactile), train=train)
+                sources = self._moe_sources(observation, imgtext, tactile)
+                delta, aux = self.tactile_moe(h, sources, train=train)
+                if not moe_aux:  # the first call is the real (not the negative-tactile) pass
+                    residual = u_t - self.action_out_proj(h).astype(jnp.float32)
+                    moe_aux.update(aux, residual=residual, present=self.tactile_moe.present(sources))
                 h = h + delta
-                moe_aux.setdefault("p", p)  # the first call is the real (not the negative-tactile) pass
             v_t = self.action_out_proj(h)
             return jnp.mean(jnp.square(v_t - u_t), axis=-1)  # [*b, ah]
 
@@ -460,6 +495,17 @@ class Pi0(_model.BaseModel):
                 observation.contact,
                 mi_weight=self.tactile_moe_mi_weight,
                 balance_weight=self.tactile_moe_balance_weight,
+            ).astype(chunked_loss.dtype)
+
+        if train and "p" in moe_aux and (self.tactile_moe_solo_weight > 0.0 or self.tactile_moe_utility_weight > 0.0):
+            kernel = jax.lax.stop_gradient(self.action_out_proj.kernel.value).astype(jnp.float32)
+            chunked_loss = chunked_loss + _moe.utility_losses(
+                moe_aux["p"],
+                moe_aux["solo"] @ kernel,
+                jax.lax.stop_gradient(moe_aux["residual"]),
+                moe_aux["present"],
+                solo_weight=self.tactile_moe_solo_weight,
+                utility_weight=self.tactile_moe_utility_weight,
             ).astype(chunked_loss.dtype)
 
         # No tactile -> no tactile-based auxiliary losses (also covers vision-only pi05_vision configs).

@@ -126,6 +126,16 @@ class Pi0Config(_model.BaseModelConfig):
     # against unused experts. Their gradient reaches the router only.
     tactile_moe_mi_weight: float = 0.0
     tactile_moe_balance_weight: float = 0.0
+    # Per-sense variant: exactly one expert per sense (top camera, gripper camera, touch), so that every expert's
+    # output is attributable to one sense.
+    tactile_moe_per_sense: bool = False
+    # Training only. solo: every expert alone has to reduce the action error left by the base model. utility: the router
+    # is taught which expert actually reduced it (cross-entropy to a softmax over the measured reductions).
+    tactile_moe_solo_weight: float = 0.0
+    tactile_moe_utility_weight: float = 0.0
+    # Training only: with this probability a sample keeps only a random subset of its senses (possibly none), in the
+    # whole model. Makes the policy well defined on every subset, which measuring contributions requires.
+    sense_drop_prob: float = 0.0
 
     def __post_init__(self):
         if self.max_token_len is None:
