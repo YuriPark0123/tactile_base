@@ -112,6 +112,21 @@ class Pi0Config(_model.BaseModelConfig):
     # = no head camera during contact; both cameras = touch(+proprio)-only control during contact.
     vision_contact_cut_views: tuple[str, ...] = ()
 
+    # --- Evidence-typed mixture of experts (models/tactile_moe.py, docs/moe.md) -------------------------------------
+    # Residual fusion between the action expert and the action head: one expert per camera, one for touch, one for all;
+    # a router picks top-k per action token. Works without tactile tokens too (vision-only control: the touch expert
+    # reads the cameras instead and the router gets no touch). Zero-initialized: step 0 equals the base model.
+    tactile_moe: bool = False
+    tactile_moe_typed: bool = True  # False: all experts read all evidence (ForceVLA-style)
+    tactile_moe_router: str = "learned"  # "uniform": no routing, equal weights (same expert capacity)
+    tactile_moe_top_k: int = 2
+    tactile_moe_width: int = 512
+    tactile_moe_views: tuple[str, ...] = ("base_0_rgb", "left_wrist_0_rgb")
+    # Training only. Mutual information between contact phase (observation.contact) and expert choice, and a weak guard
+    # against unused experts. Their gradient reaches the router only.
+    tactile_moe_mi_weight: float = 0.0
+    tactile_moe_balance_weight: float = 0.0
+
     def __post_init__(self):
         if self.max_token_len is None:
             object.__setattr__(self, "max_token_len", 200 if self.pi05 else 48)

@@ -11,6 +11,7 @@ from openpi.models import model as _model
 from openpi.models import pi0_config
 import openpi.models.gemma as _gemma
 import openpi.models.siglip as _siglip
+from openpi.models import tactile_moe as _moe
 from openpi.shared import array_typing as at
 
 logger = logging.getLogger("openpi")
@@ -181,6 +182,25 @@ class Pi0(_model.BaseModel):
             # zero init: the extra token starts as a zero vector (the fine-tune starts close to the base model)
             self.tactile_state_embed = _StateEmbed(max(2, config.tactile_event_classes), paligemma_config.width)
 
+        self.tactile_moe = None
+        if config.tactile_moe:
+            touch = config.tactile_tokens > 0
+            source_dims = dict.fromkeys(config.tactile_moe_views, paligemma_config.width)
+            if touch:
+                source_dims[_moe.TOUCH] = config.tactile_feature_dim
+            self.tactile_moe = _moe.EvidenceMoE(
+                query_dim=action_expert_config.width,
+                source_dims=source_dims,
+                experts=_moe.expert_sources(config.tactile_moe_views, touch=touch, typed=config.tactile_moe_typed),
+                top_k=config.tactile_moe_top_k,
+                router=config.tactile_moe_router,
+                width=config.tactile_moe_width,
+                rngs=rngs,
+            )
+        self.tactile_moe_views = tuple(config.tactile_moe_views)
+        self.tactile_moe_mi_weight = float(config.tactile_moe_mi_weight)
+        self.tactile_moe_balance_weight = float(config.tactile_moe_balance_weight)
+
         # This attribute gets automatically set by model.train() and model.eval().
         self.deterministic = True
 
@@ -293,6 +313,15 @@ class Pi0(_model.BaseModel):
         ar_mask += it_ar
         return jnp.concatenate(tokens, axis=1), jnp.concatenate(input_mask, axis=1), jnp.array(ar_mask)
 
+    def _moe_sources(self, obs: _model.Observation, imgtext, tactile):
+        """Evidence for the MoE experts: image tokens before the language model (with the same camera dropout/cut masks
+        as the prefix) and the unprojected AnyTouch2 tokens."""
+        sources = {n: (imgtext[0][i], imgtext[1][i]) for i, n in enumerate(obs.images) if n in self.tactile_moe_views}
+        if self.tactile_tokens > 0:
+            m = obs.tactile_mask if obs.tactile_mask is not None else jnp.ones(tactile.shape[0], dtype=jnp.bool_)
+            sources[_moe.TOUCH] = (tactile, einops.repeat(m, "b -> b s", s=tactile.shape[1]))
+        return sources
+
     def embed_prefix(
         self, obs: _model.Observation, *, train: bool = False, rng: at.KeyArrayLike | None = None
     ) -> tuple[at.Float[at.Array, "b s emb"], at.Bool[at.Array, "b s"], at.Bool[at.Array, " s"]]:
@@ -384,6 +413,7 @@ class Pi0(_model.BaseModel):
         suffix_tokens, suffix_mask, suffix_ar_mask, adarms_cond = self.embed_suffix(observation, x_t, time)
 
         tac_attn = {}
+        moe_aux = {}
 
         def _flow_loss(tactile, with_state=True, capture=False):
             prefix_tokens, prefix_mask, prefix_ar_mask = self._assemble_prefix(
@@ -404,13 +434,33 @@ class Pi0(_model.BaseModel):
                 _gemma.TAC_ATTN = None
             if capture:
                 tac_attn["share"] = jnp.mean(kv[0][:, :, 0, 0, 0], axis=0)  # [*b], mean over layers
-            v_t = self.action_out_proj(suffix_out[:, -self.action_horizon :])
+            h = suffix_out[:, -self.action_horizon :]
+            if self.tactile_moe is not None:
+                delta, p = self.tactile_moe(h, self._moe_sources(observation, imgtext, tactile), train=train)
+                h = h + delta
+                moe_aux.setdefault("p", p)  # the first call is the real (not the negative-tactile) pass
+            v_t = self.action_out_proj(h)
             return jnp.mean(jnp.square(v_t - u_t), axis=-1)  # [*b, ah]
 
         chunked_loss = _flow_loss(
             observation.tactile,
             capture=train and self.tactile_attn_floor_weight > 0.0 and self.tactile_tokens > 0 and observation.tactile is not None,
         )
+
+        # Routing loss of the evidence MoE (a batch statistic, added to every sample); also for the vision-only control.
+        if (
+            train
+            and "p" in moe_aux
+            and observation.contact is not None
+            and self.tactile_moe.router == "learned"
+            and (self.tactile_moe_mi_weight > 0.0 or self.tactile_moe_balance_weight > 0.0)
+        ):
+            chunked_loss = chunked_loss + _moe.routing_loss(
+                moe_aux["p"],
+                observation.contact,
+                mi_weight=self.tactile_moe_mi_weight,
+                balance_weight=self.tactile_moe_balance_weight,
+            ).astype(chunked_loss.dtype)
 
         # No tactile -> no tactile-based auxiliary losses (also covers vision-only pi05_vision configs).
         if self.tactile_tokens == 0 or observation.tactile is None:
@@ -525,7 +575,11 @@ class Pi0(_model.BaseModel):
             noise = jax.random.normal(rng, (batch_size, self.action_horizon, self.action_dim))
 
         # first fill KV cache with a forward pass of the prefix
-        prefix_tokens, prefix_mask, prefix_ar_mask = self.embed_prefix(observation)
+        imgtext = self._embed_images_text(observation)
+        prefix_tokens, prefix_mask, prefix_ar_mask = self._assemble_prefix(
+            imgtext, observation.tactile, observation.tactile_mask
+        )
+        moe_sources = None if self.tactile_moe is None else self._moe_sources(observation, imgtext, observation.tactile)
         prefix_attn_mask = make_attn_mask(prefix_mask, prefix_ar_mask)
         positions = jnp.cumsum(prefix_mask, axis=1) - 1
         _, kv_cache = self.PaliGemma.llm([prefix_tokens, None], mask=prefix_attn_mask, positions=positions)
@@ -560,7 +614,10 @@ class Pi0(_model.BaseModel):
                 adarms_cond=[None, adarms_cond],
             )
             assert prefix_out is None
-            v_t = self.action_out_proj(suffix_out[:, -self.action_horizon :])
+            h = suffix_out[:, -self.action_horizon :]
+            if moe_sources is not None:
+                h = h + self.tactile_moe(h, moe_sources)[0]
+            v_t = self.action_out_proj(h)
 
             return x_t + dt * v_t, time + dt
 

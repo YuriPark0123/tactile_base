@@ -1236,6 +1236,7 @@ def _openvitac_dagger_config(
     contact_cut_views: tuple[str, ...] = (),
     attn_floor_weight: float = 0.0,
     attn_floor: float = 0.04,
+    moe: dict[str, Any] | None = None,  # tactile_moe_* fields of Pi0Config (docs/moe.md)
 ):
     base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
@@ -1254,6 +1255,7 @@ def _openvitac_dagger_config(
         vision_contact_cut_views=contact_cut_views,
         tactile_attn_floor_weight=attn_floor_weight,
         tactile_attn_floor=attn_floor,
+        **({} if moe is None else {"tactile_moe": True, **{f"tactile_moe_{k}": v for k, v in moe.items()}}),
     )
     ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1269,7 +1271,7 @@ def _openvitac_dagger_config(
             dataset_weights=(1.0, dagger_weight),
             event_name=event_name if tactile_event_weight > 0 else None,
             event_default=event_default,
-            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if (view_drop_prob > 0 or attn_floor_weight > 0 or contact_cut_views) else None,
+            contact_probe=str(CONTACT_PROBES / f"{task}.npz") if (view_drop_prob > 0 or attn_floor_weight > 0 or contact_cut_views or moe is not None) else None,
             assets=AssetsConfig(assets_dir=f"{ckpt}/assets", asset_id=demos),
         ),
         weight_loader=weight_loaders.CheckpointWeightLoader(f"{ckpt}/params"),
@@ -1469,6 +1471,30 @@ for _task, (_repo, _label, _k, _w) in _V2.items():
         f"openvtla_{_task}_dagger_state_v2", _task, event_name=_label, dagger_repo=_repo,
         tactile_event_weight=0.1, event_default=-1.0, event_classes=_k, event_class_weights=_w,
         state_token=True, state_teacher=0.5))
+
+# Evidence-typed mixture of experts (docs/moe.md, models/tactile_moe.py): same data, base checkpoint and steps as the
+# plain DAgger model; a zero-initialized residual MoE is added between the action expert and the action head. No state
+# input and no other loss is added, so the comparison with `openvtla_<task>_dagger[_sel]` isolates the fusion.
+#   _moe           proposed: experts head / wrist / touch / all, top-2 router, contact-phase mutual-information loss
+#   _moe_nomi      without the mutual-information loss (routing learned from the flow loss only)
+#   _moe_untyped   every expert reads all evidence (ForceVLA-style interchangeable experts)
+#   _moe_dense     same experts, no router (equal weights): is it routing, or just extra fusion capacity?
+#   pi05_vision_*_moe   vision-only control: no touch in experts or router (touch only labels the phase in training)
+_MOE = {"mi_weight": 0.01, "balance_weight": 0.001}
+_MOE_VARIANTS = {
+    "moe": _MOE,
+    "moe_nomi": {**_MOE, "mi_weight": 0.0},
+    "moe_untyped": {**_MOE, "typed": False},
+    "moe_dense": {"router": "uniform"},
+}
+for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("grasp_chip", None), ("gear_assembly", _SEL)):
+    _sfx = "_sel" if _task == "gear_assembly" else ""
+    for _suf, _m in _MOE_VARIANTS.items():
+        _CONFIGS.append(_openvitac_dagger_config(
+            f"openvtla_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo, moe=_m))
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"pi05_vision_{_task}_dagger{_sfx}_moe", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+        tactile_mode=None, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999", moe=_MOE))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
