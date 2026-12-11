@@ -1,0 +1,11 @@
+# WorldTactile policy (server: tactile_base/worldtactile/scripts/serve.py)
+policy_name: worldtactile
+seed: 0
+instruction_type: seen
+instuction_file: null
+server_host: 127.0.0.1
+server_port: 6123
+execute_steps: 25     # run the first 25 of each 50-step chunk, then re-plan (must match the server)
+clip_stride: 8        # frame stride of the 4-frame tactile clips (must match the run's preprocessing)
+tactile_key: rgb_marker
+cameras: [head, wrist]

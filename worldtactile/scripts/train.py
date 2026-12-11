@@ -16,6 +16,7 @@ trainable_step<N>.pt (last two kept), trainable_stage<k>_final.pt, optim_latest.
 import argparse
 import json
 import math
+import shutil
 import statistics as st
 import sys
 import time
@@ -27,7 +28,7 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from worldtactile import paths  # noqa: E402
-from worldtactile.dataset import UniVTACContactDataset  # noqa: E402
+from worldtactile.dataset import OpenViTacDataset, UniVTACContactDataset  # noqa: E402
 from worldtactile.pi05.collate import Pi05Collator, to_device  # noqa: E402
 from worldtactile.pi05.model import WorldTactilePi05  # noqa: E402
 
@@ -35,10 +36,15 @@ TRAINABLE_PREFIXES = ("queries", "finger_emb", "tactile_in", "align_proj", "pi.a
                       "pi.paligemma_with_expert.gemma_expert")
 
 
+def tasks_of(args):
+    return args.tasks.split(",")
+
+
 def make_loader(args):
-    tasks = args.tasks.split(",")
-    ds = UniVTACContactDataset(tasks, horizon=args.horizon, cameras=args.cameras.split(","),
-                               tactile_corrupt=args.adhere_weight > 0, target_offset=args.target_offset)
+    tasks = tasks_of(args)
+    cls = OpenViTacDataset if args.dataset == "openvitac" else UniVTACContactDataset
+    ds = cls(tasks, horizon=args.horizon, cameras=args.cameras.split(","),
+             tactile_corrupt=args.adhere_weight > 0, target_offset=args.target_offset)
     counts = {t: len(ds.by_task[t]) for t in tasks}
     n_task = {t: sum(ds.episodes[i]["end"] - ds.episodes[i]["start"] + 1 for i in ds.by_task[t]) for t in tasks}
     w = [1.0 / n_task[ds.episodes[i]["task"]] for i, _ in ds.samples]  # every task drawn equally often
@@ -72,11 +78,15 @@ def fp32_master(model):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", default="insert_hole,insert_HDMI,put_bottle_in_shelf")
+    ap.add_argument("--dataset", default="univtac", choices=["univtac", "openvitac"])
     ap.add_argument("--cameras", default="head,wrist")
     ap.add_argument("--run_name", required=True)
     ap.add_argument("--horizon", type=int, default=50)
     ap.add_argument("--target_offset", type=int, default=24, help="future target clip ends at t + offset")
     ap.add_argument("--batch", type=int, default=8)
+    ap.add_argument("--grad_accum", type=int, default=1,
+                    help="micro-batches per optimizer update (effective batch = batch * grad_accum); steps, warmup, "
+                         "logging and checkpoints count micro-batches")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--lora_rank", type=int, default=128)
     ap.add_argument("--lr_new", type=float, default=1e-4, help="queries, tactile input, tactile head")
@@ -108,7 +118,9 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     ds, dl, counts = make_loader(args)
     col = Pi05Collator(args.cameras.split(","))
-    model = WorldTactilePi05(str(paths.PI05_BASE), horizon=args.horizon, gradient_checkpointing=True)
+    robot_dim = int(ds.stats["q01"].shape[0])  # 9 (UniVTAC: 7 arm + 2 fingers) or 8 (OpenViTac: 7 arm + gripper)
+    model = WorldTactilePi05(str(paths.PI05_BASE), horizon=args.horizon, robot_action_dim=robot_dim,
+                             gradient_checkpointing=True)
     model.add_lora(args.lora_rank)
     for p in model.new_module_params():
         p.data = p.data.float()
@@ -119,7 +131,12 @@ def main():
         assert not unexpected, unexpected[:5]
         print(f"resumed weights from {args.resume} (stage {args.start_stage}, step {args.start_step})", flush=True)
     model.to(dev).train()
-    (out / "args.json").write_text(json.dumps(vars(args), indent=1))
+    run_args = dict(vars(args), robot_action_dim=robot_dim, instructions=ds.instructions)
+    index = json.loads((ds.root / tasks_of(args)[0] / "index.json").read_text())
+    run_args["clip_stride"] = int(index.get("stride", 4))  # frame stride of the tactile clips (preprocessing)
+    (out / "args.json").write_text(json.dumps(run_args, indent=1))
+    if (ds.root / "gel_background.png").exists():  # dataset-specific no-contact image, needed again at inference
+        shutil.copy(ds.root / "gel_background.png", out / "gel_background.png")
     np.savez(out / "norm_stats.npz", **ds.stats)
     np.savez(out / "cls_stats.npz", mean=ds.cls_mean, std=ds.cls_std)
     n_lora = sum(p.numel() for n, p in model.lm.named_parameters() if "lora_" in n)
@@ -154,7 +171,7 @@ def main():
         holder["opt"] = opt
         base = [g["lr"] for g in opt.param_groups]
         n_train = sum(p.numel() for p in params)
-        stage_start, s0, planned, hist, streak = time.time(), step, None, [], 0
+        stage_start, s0, planned, hist, streak, gn = time.time(), step, None, [], 0, 0.0
         cap_h = args.stage1_max_hours if stage == 1 else args.budget_hours
         print(f"=== stage {stage}: {n_train / 1e6:.1f}M trainable params ===", flush=True)
         torch.cuda.reset_peak_memory_stats()
@@ -176,13 +193,14 @@ def main():
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 loss, logs = model(batch, stage=stage, align_weight=args.align_weight,
                                    adhere_weight=args.adhere_weight, adhere_margin=args.adhere_margin)
-            loss.backward()
-            gn = torch.nn.utils.clip_grad_norm_(params, 1.0)
-            opt.step()
-            opt.zero_grad(set_to_none=True)
+            (loss / args.grad_accum).backward()
             step += 1
+            if (step - s0) % args.grad_accum == 0:
+                gn = torch.nn.utils.clip_grad_norm_(params, 1.0)
+                opt.step()
+                opt.zero_grad(set_to_none=True)
             elapsed = (time.time() - t_start) / 3600
-            if args.measure_memory and step - s0 >= 4:
+            if args.measure_memory and step - s0 >= 12:
                 print(f"MEASURE rank {args.lora_rank} batch {args.batch}: peak "
                       f"{torch.cuda.max_memory_allocated() / 2**30:.2f} GiB, "
                       f"{(time.time() - stage_start) / (step - s0):.2f} s/step", flush=True)

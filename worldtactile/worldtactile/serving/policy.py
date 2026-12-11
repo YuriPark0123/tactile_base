@@ -27,7 +27,8 @@ def load_policy(run_dir, ckpt_tag="stage2_final", device="cuda", base=None):
     """WorldTactilePi05 with a run's trainable weights (trainable_<tag>.pt) and the run's training arguments."""
     run = Path(run_dir)
     args = json.loads((run / "args.json").read_text())
-    model = WorldTactilePi05(str(base or paths.PI05_BASE), horizon=args["horizon"], gradient_checkpointing=False)
+    model = WorldTactilePi05(str(base or paths.PI05_BASE), horizon=args["horizon"],
+                             robot_action_dim=int(args.get("robot_action_dim", 9)), gradient_checkpointing=False)
     model.add_lora(args["lora_rank"])
     missing, unexpected = model.load_state_dict(torch.load(run / f"trainable_{ckpt_tag}.pt", map_location="cpu"),
                                                 strict=False)
@@ -46,12 +47,15 @@ class Policy:
         self.stats = load_norm_stats(run / "norm_stats.npz")
         cs = np.load(run / "cls_stats.npz")
         self.cls_mean, self.cls_std = cs["mean"], cs["std"]
-        self.encoder = AnyTouch2Encoder(uv.load_background(), device=device)
+        bg = run / "gel_background.png"  # runs on other simulators ship their own no-contact image
+        self.encoder = AnyTouch2Encoder(uv.load_background(bg if bg.exists() else None), device=device)
+        self.dim = self.model.robot_dim
+        self.clip_stride = int(self.args.get("clip_stride", 4))  # the adapter must send clips with this stride
         self.col = Pi05Collator(self.cameras)
         self.rtc, self.rtc_beta, self.rtc_blend = rtc, rtc_beta, rtc_blend
         self.execute_steps, self.smooth_window = execute_steps, smooth_window  # must match the adapter
         self.logger = QueryLogger(query_log, self.encode_tactile, self.target_offset) if query_log else None
-        self.prev_abs = None  # previous chunk of this episode, absolute joints (H, 9)
+        self.prev_abs = None  # previous chunk of this episode, absolute joints (H, D)
 
     def _autocast(self):
         return torch.autocast(self.device.type, dtype=torch.bfloat16)
@@ -67,9 +71,9 @@ class Policy:
         H = self.model.horizon
         tactile = self.encode_tactile(np.stack([req["tac_left"], req["tac_right"]]))
         item = dict(images={c: Image.fromarray(jpeg_roundtrip(req[c])) for c in self.cameras},
-                    instruction=str(req["instruction"]),
+                    instruction=self.args.get("instructions", {}).get(task) or str(req["instruction"]),
                     state=torch.from_numpy(normalize_state(joint, self.stats)),
-                    actions=torch.zeros(H, 9), action_mask=torch.ones(H, dtype=torch.bool),
+                    actions=torch.zeros(H, self.dim), action_mask=torch.ones(H, dtype=torch.bool),
                     tactile=torch.from_numpy(tactile.astype(np.float32)), tactile_target=torch.zeros(2, 512),
                     target_mask=torch.tensor(False))
         batch = to_device(self.col([item]), self.device)
@@ -80,7 +84,7 @@ class Policy:
         if self.rtc and self.prev_abs is not None:
             # the previous chunk's steps s..H-1 are this chunk's 0..H-s-1, re-expressed relative to the current joints
             shifted = np.concatenate([self.prev_abs[s:], np.repeat(self.prev_abs[-1:], s, 0)])
-            prev = torch.zeros(1, H, 9, device=self.device)
+            prev = torch.zeros(1, H, self.dim, device=self.device)
             prev[0, : H - s] = torch.from_numpy(normalize_actions(shifted, joint, task, self.stats)[: H - s])
             weights = self.model.rtc_weights(H, H - s, delay=0)
         if self.logger is not None:
@@ -107,5 +111,8 @@ class Policy:
             a[:, :ARM] = savgol_filter(a[:, :ARM], self.smooth_window, 3, axis=0, mode="interp")
         self.prev_abs = a.copy()
         if self.logger is not None:
+            if self.logger.episode <= 10 and int(req.get("step", 0)) <= 100:
+                # raw tactile clips of the first requests of the first episodes, to compare with the training images
+                extra_arrays = dict(extra_arrays or {}, tac_left_raw=req["tac_left"], tac_right_raw=req["tac_right"])
             self.logger.log(req, tactile, pred[0].float().cpu().numpy(), extra_rec, extra_arrays)
         return a

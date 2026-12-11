@@ -55,17 +55,20 @@ worldtactile/
   paths.py            external files and directories (environment variables, see below)
   univtac.py          reading UniVTAC isaac51 HDF5 episodes
   anytouch2.py        frozen AnyTouch2 encoder
-  normalization.py    state / action normalization
-  dataset.py          contact-rich training samples
+  normalization.py    state / action normalization (per-task / per-chunk-index or pooled openpi-style statistics)
+  dataset.py          training samples: UniVTAC contact-rich range, OpenViTac episodes (OpenViTacDataset)
   pi05/model.py       WorldTactilePi05: tokens, attention mask, joint layer loop, losses, cached inference, RTC
   pi05/collate.py     openpi image / prompt conventions
   serving/            policy server: wire protocol, policy, closed-loop tactile prediction log
 scripts/
   convert_openpi_checkpoint.py   pi05_base JAX -> PyTorch
   preprocess_univtac.py          contact ranges + AnyTouch2 CLS for every frame
-  train.py                       two-stage training
+  preprocess_openvitac.py        OpenViTac LeRobot v2.1 (parquet + mp4) -> per-episode h5 with images and AnyTouch2 CLS
+  trim_openvitac_contact.py      training index starting at the expert hand-over point (contact-phase setting)
+  train.py                       two-stage training (--dataset univtac | openvitac, --grad_accum)
   serve.py                       policy server for a simulator adapter
   check_model.py                 numerical checks of the model (vs openpi, cache, masks, gradients)
+integrations/openvitac/        OpenViTac policy adapter (copy to <OpenViTac>/policy/worldtactile)
 resources/gsmini_sim_background_rgb.png   UniVTAC's simulated GelSight Mini image without contact
 ```
 
@@ -104,6 +107,8 @@ Point the code at these locations with environment variables (defaults are this 
 | `WT_PALIGEMMA_TOKENIZER` | `paligemma_tokenizer.model` |
 | `WT_EXP_ROOT` | training runs |
 | `WT_GEL_BACKGROUND` | no-contact gel image (default: `resources/`) |
+| `WT_OPENVITAC_RAW` | OpenViTac `Simulation/GelSight_mini` folder (Hugging Face `FVL-Lab/OpenViTac`) |
+| `WT_OPENVITAC_PROCESSED` | output of `preprocess_openvitac.py` (or of `trim_openvitac_contact.py`) |
 
 ## Usage
 
@@ -130,8 +135,46 @@ A run directory holds `args.json`, `norm_stats.npz`, `cls_stats.npz` and `traina
 parameters only: new modules, LoRA, action expert, action/time projections; the rest comes from pi0.5 base).
 
 **Simulator side.** `serve.py` speaks the protocol in `worldtactile/serving/protocol.py` (localhost
-`multiprocessing.connection`, npz messages). The UniVTAC adapter that sends observations and executes the returned
-joint targets is not part of this repository.
+`multiprocessing.connection`, npz messages). The UniVTAC adapter is not part of this repository; the OpenViTac adapter
+is in `integrations/openvitac`.
+
+### OpenViTac
+
+Tested with OpenViTac commit `8e67d61` (GelSight Mini simulation, Franka, 8-d joint actions: 7 arm joints + finger).
+
+```bash
+# 1. preprocess (CPU works; tactile clip stride 8 frames at 60 Hz)
+python scripts/preprocess_openvitac.py --tasks insert_USB,grasp_chip,gear_assembly,empty_can_selection --device cuda
+
+# 2. train one policy per task (pooled action statistics; effective batch 8 x 4, no adherence loss, 40 h)
+python scripts/train.py --dataset openvitac --run_name pi05_wt_ovt3_gear_assembly --tasks gear_assembly \
+    --lora_rank 256 --batch 8 --grad_accum 4 --warmup 800 --adhere_weight 0 --budget_hours 40 \
+    --stage1_max_hours 1.5 --min_steps1 1000000 --min_steps2 1000000
+
+# 3. evaluate: copy the adapter, serve the run, run OpenViTac's evaluation
+cp -r integrations/openvitac <OpenViTac>/policy/worldtactile
+python scripts/serve.py --run $WT_EXP_ROOT/pi05_wt_ovt3_gear_assembly --step stage2_final --port 6123
+cd <OpenViTac> && python scripts/eval_policy.py gear_assembly gelsight worldtactile/deploy \
+    --start_seed 10000 --max_seed 10299 --total_num 100 --headless
+```
+
+`--min_steps1/--min_steps2 1000000` disable the convergence stop so the time budget is used fully.
+
+**Contact-phase setting (diagnostic, not the benchmark protocol).** As in UniVTAC, the scripted expert performs the
+first part of the task and the policy takes over. Train on demonstrations trimmed to the hand-over point and evaluate
+with `deploy_contact.yml` (expert carries the object above the target) or `deploy_contact_grasp.yml` (expert stops just
+before closing the gripper):
+
+```bash
+python scripts/trim_openvitac_contact.py --tasks gear_assembly --mode target --out <dir>   # or --mode grasp
+WT_OPENVITAC_PROCESSED=<dir> python scripts/train.py --dataset openvitac ...
+cd <OpenViTac> && python scripts/eval_policy.py gear_assembly gelsight worldtactile/deploy_contact ...
+```
+
+During the hand-over the adapter runs the expert in the task's pre-move phase (in OpenViTac's eval mode,
+`BaseTask.move()` uses the adaptive tactile grasp only in that phase), records whether the object is held, and stores
+it in the episode metadata (`handover.reached`, `handover.held`) so expert failures can be excluded.
+`deploy_60hz.yml` executes each action over two physics steps (the 60 Hz timing of the demonstrations) for diagnosis.
 
 **Tactile prediction log.** With `--query_log`, each request logs the predicted future CLS, and when the adapter later
 sends the realized clip, the prediction error against it and against the copy baseline (current tactile); raw vectors

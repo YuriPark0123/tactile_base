@@ -14,6 +14,7 @@ Sample at frame t, for every t inside the contact-rich range [start, end] of its
                   or a contact-rich frame of another task ("other_task"), chosen at random
 CLS standardization uses per-dimension mean/std over all frames of the training tasks.
 """
+import io
 import json
 
 import cv2
@@ -144,3 +145,63 @@ class UniVTACContactDataset(Dataset):
             item.update(tactile_corrupt=torch.from_numpy(np.ascontiguousarray(tac, dtype=np.float32)),
                         tactile_corrupt_mode=torch.tensor(mode))
         return item
+
+
+class OpenViTacDataset(UniVTACContactDataset):
+    """OpenViTac simulation demos preprocessed by scripts/preprocess_openvitac.py. Same samples as the parent, with:
+    whole episodes as training samples; an 8-d joint vector (7 arm joints + finger position); action statistics pooled
+    over tasks and chunk positions (openpi convention): `delta_q01` / `delta_q99` of shape (8,)."""
+
+    def __init__(self, tasks, horizon=50, cameras=("head", "wrist"), stats=None, tactile_corrupt=False,
+                 target_offset=TARGET_OFFSET, root=None):
+        tasks = [tasks] if isinstance(tasks, str) else list(tasks)
+        self.tasks, self.cameras, self.horizon = tasks, list(cameras), horizon
+        self.tactile_corrupt, self.target_offset = tactile_corrupt, target_offset
+        self.root = root or paths.OPENVITAC_PROCESSED
+        self.episodes, self.instructions = [], {}
+        for task in tasks:
+            meta = json.loads((self.root / task / "index.json").read_text())
+            self.instructions[task] = meta["instruction"]
+            self.episodes += [dict(e, task=task) for e in meta["episodes"]]
+        self.samples = [(i, t) for i, e in enumerate(self.episodes) for t in range(e["start"], e["end"] + 1)]
+        self.by_task = {t: [i for i, e in enumerate(self.episodes) if e["task"] == t] for t in tasks}
+        self._cls, self._joints, self._h5 = {}, {}, {}
+        feats = np.concatenate([self._raw_cls(i).reshape(-1, 512) for i in range(len(self.episodes))])
+        self.cls_mean, self.cls_std = feats.mean(0), feats.std(0) + 1e-6
+        self.stats = stats or self.compute_stats()
+        no_contact = np.load(self.root / "no_contact_cls.npy").astype(np.float32)
+        self.no_contact = np.stack([(no_contact - self.cls_mean) / self.cls_std] * 2)
+
+    def compute_stats(self):
+        js = np.concatenate([self._load_joints(i) for i in range(len(self.episodes))])
+        q01, q99 = np.quantile(js, 0.01, axis=0), np.quantile(js, 0.99, axis=0)
+        k = np.arange(1, self.horizon + 1)
+        deltas = []
+        for i, e in enumerate(self.episodes):
+            j, t = self._load_joints(i), np.arange(e["start"], e["end"] + 1)
+            deltas.append((j[np.minimum(t[:, None] + k[None], e["T"] - 1)] - j[t][:, None]).reshape(-1, j.shape[1]))
+        deltas = np.concatenate(deltas)
+        lo, hi = np.quantile(deltas, 0.01, axis=0), np.quantile(deltas, 0.99, axis=0)
+        mid, half = (lo + hi) / 2, np.maximum(hi - lo, QUANTILE_RANGE_FLOOR) / 2
+        return dict(q01=q01.astype(np.float32), q99=np.maximum(q99, q01 + 1e-6).astype(np.float32),
+                    delta_q01=(mid - half).astype(np.float32), delta_q99=(mid + half).astype(np.float32))
+
+    def _load_joints(self, i):
+        if i not in self._joints:
+            with h5py.File(self.episodes[i]["raw"], "r") as f:
+                self._joints[i] = f["joint"][:].astype(np.float32)
+        return self._joints[i]
+
+    def _raw_cls(self, i):
+        with h5py.File(self.episodes[i]["raw"], "r") as f:
+            return f["cls"][:].astype(np.float32)
+
+    def _load_cls(self, i):
+        if i not in self._cls:
+            self._cls[i] = (self._raw_cls(i) - self.cls_mean) / self.cls_std
+        return self._cls[i]
+
+    def _image(self, i, cam, t):
+        if i not in self._h5:
+            self._h5[i] = h5py.File(self.episodes[i]["raw"], "r")
+        return Image.open(io.BytesIO(self._h5[i][cam][t].tobytes())).convert("RGB")

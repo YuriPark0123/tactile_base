@@ -47,7 +47,8 @@ def main():
                     except EOFError:
                         break
                     actions = policy.act(unpack(blob))
-                    conn.send_bytes(pack(actions=actions.astype(np.float32), target_offset=np.array(policy.target_offset)))
+                    conn.send_bytes(pack(actions=actions.astype(np.float32), target_offset=np.array(policy.target_offset),
+                                         clip_stride=np.array(policy.clip_stride)))
 
 
 if __name__ == "__main__":

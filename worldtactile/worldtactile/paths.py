@@ -24,3 +24,7 @@ PALIGEMMA_TOKENIZER = _path("WT_PALIGEMMA_TOKENIZER", "/data/models/openpi/palig
 EXP_ROOT = _path("WT_EXP_ROOT", "/data/experiments")
 # Simulated GelSight Mini image without contact (true RGB), shipped with the repository
 GEL_BACKGROUND = _path("WT_GEL_BACKGROUND", REPO_ROOT / "resources" / "gsmini_sim_background_rgb.png")
+# OpenViTac (Hugging Face dataset FVL-Lab/OpenViTac, folder Simulation/GelSight_mini/<task>, LeRobot v2.1)
+OPENVITAC_RAW = _path("WT_OPENVITAC_RAW", "/data/datasets/openvitac/Simulation/GelSight_mini")
+# Output of scripts/preprocess_openvitac.py
+OPENVITAC_PROCESSED = _path("WT_OPENVITAC_PROCESSED", "/data/datasets/openvitac/processed")
