@@ -40,6 +40,34 @@ CLIPS = [
     ("07_chip_n0vtla_vs_openvtla", "grasp_chip",
      [("OpenVTLA, demo + DAgger (88%)", "grasp_chip_dagger_r2", "fail"),
       ("N0-VTLA (SOTA), demo + DAgger (94%)", "n0vtla-grasp_chip-dagger-r1", "success")]),
+    # without grasp_chip: the same roles played by the other three tasks
+    ("08_can_touch_ablation", "empty_can_selection",
+     [("OpenVTLA + DAgger, normal touch (16/20)", "deploy_openvtla_empty_can_selection_dagger_r2", "success"),
+      ("same model, touch frozen to no-contact (13/20)", "deploy_openvtla-empty_can_selection-dagger-r2-notouch", "fail")]),
+    ("09_gear_demo_touch_ablation", "gear_assembly",
+     [("OpenVTLA demo only, normal touch (17/20)", "deploy_openvtla_gear_assembly", "success"),
+      ("same model, touch frozen to no-contact (6/20)", "deploy_openvtla-gear_assembly-notouch", "fail")]),
+    ("13_usb_n0vtla_vs_openvtla", "insert_USB",
+     [("N0-VTLA (SOTA), demo + DAgger (32%)", "deploy_n0vtla-insert_USB-dagger-r1", "fail"),
+      ("OpenVTLA, demo + DAgger (73%)", "deploy_openvtla_insert_USB_dagger_r1", "success")]),
+    ("14_gear_n0vtla_vs_openvtla", "gear_assembly",
+     [("N0-VTLA (SOTA), demo + DAgger (44%)", "deploy_n0vtla-gear_assembly-dagger-r1", "fail"),
+      ("OpenVTLA, demo + DAgger (86%)", "deploy_openvtla-gear_assembly-dagger_sel-r1", "success")]),
+    ("15_can_n0vtla_vs_openvtla", "empty_can_selection",
+     [("N0-VTLA (SOTA), demo + DAgger (46%)", "deploy_n0vtla-empty_can_selection-dagger-r1", "fail"),
+      ("OpenVTLA, demo + DAgger (79%)", "deploy_openvtla_empty_can_selection_dagger_r2", "success")]),
+    ("16_usb_vision_vs_tactile", "insert_USB",
+     [("vision-only, demo + DAgger (66%)", "deploy_pi05-vision-insert_USB-dagger-r1", "fail"),
+      ("OpenVTLA (vision + touch), demo + DAgger (73%)", "deploy_openvtla_insert_USB_dagger_r1", "success")]),
+    ("17_can_vision_vs_tactile", "empty_can_selection",
+     [("vision-only, demo + DAgger (70%)", "deploy_pi05-vision-empty_can_selection-dagger-r2", "fail"),
+      ("OpenVTLA (vision + touch), demo + DAgger (79%)", "deploy_openvtla_empty_can_selection_dagger_r2", "success")]),
+    ("18_usb_cameras_off_in_contact", "insert_USB",
+     [("OpenVTLA + DAgger (73%)", "deploy_openvtla_insert_USB_dagger_r1", "success"),
+      ("both cameras off during contact, touch only (1/50)", "deploy_openvtla-insert_USB-dagger_hcut_wcut-r1", "fail")]),
+    ("19_usb_head_camera_masked", "insert_USB",
+     [("vision-only, head camera masked in contact (50%)", "deploy_pi05-vision-insert_USB-dagger_vdrop_head-r1", "fail"),
+      ("OpenVTLA, head camera masked in contact (68%)", "deploy_openvtla-insert_USB-dagger_vdrop_head-r1", "success")]),
 ]
 
 
@@ -97,8 +125,9 @@ def main():
     a = ap.parse_args()
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    meta = [m for c in CLIPS if (m := make(*c, out)) is not None]
-    (out / "clips.json").write_text(json.dumps(meta, indent=1))
+    prev = {m["clip"].split("_seed")[0]: m for m in json.loads((out / "clips.json").read_text())} if (out / "clips.json").exists() else {}
+    meta = [prev[c[0]] if c[0] in prev and (out / prev[c[0]]["clip"]).exists() else make(*c, out) for c in CLIPS]
+    (out / "clips.json").write_text(json.dumps([m for m in meta if m], indent=1))
 
 
 
