@@ -360,3 +360,18 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 - **접촉 상태 토큰 (`_state_v2`):** USB 56% (−17), can 65%와 62% (seed 2개), chip 25/30와 26/30.
 - **gear r5 데이터 + 접촉 상태 토큰 / event head:** 20/50, 25/50.
 - **margin loss (초기 실험):** 잘못된 촉각을 넣으면 손실이 더 커지도록 강제했습니다. USB 0/53으로 중단했습니다.
+
+## 감각별 MoE (`_sense`, 3k step finetune) — 2026-12-12, 평가 진행 중
+
+| 모델 | USB | gear | chip |
+|---|---|---|---|
+| `_sense` (감각 제거 p=0.3) | 30/58 (52%) | 50/63 (79%) | 5/5 |
+| `_sense_nodrop` | 39/58 (67%) | 49/58 (84%) | 8/8 |
+| 참고: DAgger 5k | 73% | 86% | 88% |
+
+- 실패 유형, 감각별 기여(학습 프레임 Shapley + 테스트 중 trace), `_sense` vs nodrop 비교: [sense_analysis.md](sense_analysis.md)
+- 요약
+  - router가 촉각 expert를 거의 쓰지 않아 MoE가 성능을 바꾸지 못했다.
+  - USB는 접촉 후 감각에 반응하지 않고 멈춰서, gear는 접촉 후 감각에 과민하게 흔들려서 실패한다.
+  - USB에서 감각 제거 학습이 정렬 실패를 늘렸을 가능성이 있다(p=0.16, 미확정).
+- can은 아직 업로드 전. 최신 수치는 평가 서버의 `logs/sense_status.txt`.
