@@ -361,7 +361,9 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 - **gear r5 데이터 + 접촉 상태 토큰 / event head:** 20/50, 25/50.
 - **margin loss (초기 실험):** 잘못된 촉각을 넣으면 손실이 더 커지도록 강제했습니다. USB 0/53으로 중단했습니다.
 
-## 감각별 MoE (`_sense`, 3k step finetune) — 2026-12-12, 평가 진행 중
+## 감각별 MoE (`_sense`, DAgger 5k 모델에서 +3k step) — 2026-12-12, 평가 진행 중
+
+논문 형식 정리: [paper_moe.md](paper_moe.md)
 
 | 모델 | USB | gear | chip |
 |---|---|---|---|

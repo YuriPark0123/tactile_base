@@ -1,6 +1,6 @@
 # 감각별 MoE (`_sense`) 결과 분석 — 2026-12-12
 
-대상 모델: per-sense MoE (top view / gripper view / touch expert, top-2 router), B200 3k step finetune.
+대상 모델: per-sense MoE (top view / gripper view / touch expert, top-2 router), B200에서 기존 DAgger 모델(5k step)에 MoE를 붙여 3k step 추가 학습(`ftbest`).
 `_sense` = 학습 중 감각 무작위 제거(p=0.3), `_sense_nodrop` = 제거 없음.
 비교군은 같은 DAgger 데이터로 학습한 기존 모델(5k step)이고, 모두 **같은 seed 10000–10049**에서 평가했다(초기 장면 동일).
 
@@ -55,8 +55,8 @@
 - **모든 상태에서 gripper view의 기여가 가장 크다.** gear의 "막힘" 상태에서 79%, USB의 "가장자리에 어긋남"에서 65%.
 - 촉각의 기여는 작지만 0보다 크다(8–22%, 95% 구간이 0을 넘음). USB에서는 삽입이 진행될수록 커진다(rim 10% → 미끄러져 들어감 19% → 삽입됨 22%).
 - 감각을 뺐을 때의 행동 변화도 같은 순서다. gear 막힘 상태에서 gripper view를 빼면 0.244, 촉각을 빼면 0.008이다.
-- **router는 촉각 expert를 거의 고르지 않는다**(top-2 가중치 0.00–0.13). 측정된 촉각 기여는 촉각 expert가 아니라 **VLM 본체에 들어간 촉각 토큰**에서 나온다. 즉 MoE의 촉각 expert는 학습되지 않았고, 촉각 정보는 기존 OpenVTLA 경로로만 쓰인다.
-  - 원인: 촉각 expert의 단독 효용이 두 카메라보다 항상 작아서, 효용으로 학습되는 router가 top-2에 두 카메라를 고정했다. 촉각 expert는 gradient를 거의 받지 못한다.
+- **router는 촉각 expert를 거의 고르지 않는다**(top-2 가중치 0.00–0.13). 측정된 촉각 기여는 촉각 expert가 아니라 **VLM 본체에 들어간 촉각 토큰**에서 나온다. 촉각 expert는 단독 손실로 학습은 되지만 router가 고르지 않는다. 촉각 정보는 기존 OpenVTLA 경로로만 쓰인다.
+  - 원인: 촉각 expert의 단독 효용이 두 카메라보다 항상 작아서, 효용으로 학습되는 router가 top-2에 두 카메라를 고정했다.
 
 ### 테스트 중 (trace, 실제 시뮬레이터 호출)
 - chip `_sense`, 1 에피소드(396회 호출, 성공) 기준. 행동 변화량은 50-step chunk RMS, 정규화 단위.
@@ -124,8 +124,8 @@
 ## 4. 결론
 
 0. **테스트 중 실패 양상:** USB는 접촉 후 어떤 감각에도 반응하지 않고 멈춘다. gear는 접촉 후 gripper view·촉각에 과민하게 흔들린다(3절 trace).
-1. **USB `_sense`가 낮은 이유:** 감각 제거 학습으로 슬롯 정렬 정밀도가 떨어졌다. 위치 어긋남 실패가 4건(DAgger) → 10건으로 늘었고, 3k step이라는 짧은 학습도 겹쳤다. 다만 n=50에서는 통계적으로 유의하지 않다.
-2. **MoE 구조가 성능을 바꾸지 않은 이유:** 촉각 expert가 router에 선택되지 않아 학습되지 않았다. 남은 두 카메라 expert도 base residual 위의 작은 보정이다. 성능은 사실상 base OpenVTLA가 결정한다(`_sense_nodrop` ≈ DAgger).
+1. **USB `_sense`가 낮은 이유:** 감각 제거 학습으로 슬롯 정렬 정밀도가 떨어졌다. 위치 어긋남 실패가 4건(DAgger) → 10건으로 늘었다. 다만 n=50에서는 통계적으로 유의하지 않다. (MoE 모델은 DAgger 5k 모델에서 시작해 3k step을 더 학습했다. 학습량이 적어서 낮은 것은 아니다.)
+2. **MoE 구조가 성능을 바꾸지 않은 이유:** 촉각 expert가 router에 선택되지 않는다. 남은 두 카메라 expert도 base residual 위의 작은 보정이다. 성능은 사실상 base OpenVTLA가 결정한다(`_sense_nodrop` ≈ DAgger).
 3. **감각별 역할**
    - gripper view는 전 구간에서 행동을 결정한다.
    - top view는 접근 단계에서 보조한다.
