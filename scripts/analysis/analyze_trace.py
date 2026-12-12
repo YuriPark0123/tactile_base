@@ -85,15 +85,15 @@ def main(tag):
     print(json.dumps(summary, indent=1))
     # timeline: influence of each sense over normalized episode time, success vs fail
     fig, axes = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
-    bins = np.linspace(0, 1, 11)
+    bins = np.linspace(0, max(r["step"] for r in rows) + 1, 11)  # absolute steps: success / fail episodes end at different times
     for ax, ok in zip(axes, (True, False)):
         sel = [r for r in rows if r["ok"] == ok]
         for j, s in enumerate(senses):
-            ys = [np.mean([r["influence"][j] for r in sel if lo <= r["frac"] < hi]) if any(lo <= r["frac"] < hi for r in sel) else np.nan
+            ys = [np.mean([r["influence"][j] for r in sel if lo <= r["step"] < hi]) if any(lo <= r["step"] < hi for r in sel) else np.nan
                   for lo, hi in zip(bins[:-1], bins[1:])]
             ax.plot((bins[:-1] + bins[1:]) / 2, ys, marker="o", label=s)
         ax.set_title(f"{'success' if ok else 'fail'} episodes ({len({r['seed'] for r in sel})})")
-        ax.set_xlabel("episode time (fraction)")
+        ax.set_xlabel("episode step")
     axes[0].set_ylabel("action change when sense removed")
     axes[0].legend()
     fig.suptitle(tag)
