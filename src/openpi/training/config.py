@@ -1511,6 +1511,9 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
         ("openvtla", "sense_nodrop", 0.0, {}),
         ("pi05_vision", "sense", 0.3,
          {"tactile_mode": None, "base_ckpt": f"./checkpoints/pi05_vision_{_task}/baseline/19999"}),
+        # from 2026-12-13 only the no-dropout variant is trained (it was better on USB, equal elsewhere)
+        ("pi05_vision", "sense_nodrop", 0.0,
+         {"tactile_mode": None, "base_ckpt": f"./checkpoints/pi05_vision_{_task}/baseline/19999"}),
     ):
         _CONFIGS.append(_openvitac_dagger_config(
             f"{_pre}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
