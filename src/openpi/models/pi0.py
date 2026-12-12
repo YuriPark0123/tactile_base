@@ -611,7 +611,10 @@ class Pi0(_model.BaseModel):
         *,
         num_steps: int | at.Int[at.Array, ""] = 10,
         noise: at.Float[at.Array, "b ah ad"] | None = None,
+        trace: bool = False,
     ) -> _model.Actions:
+        """With trace (batch 1, MoE models), also returns test-time indicators: the same noise is denoised with all
+        senses and with each sense removed, and the router weights / expert velocity contributions are averaged."""
         observation = _model.preprocess_observation(None, observation, train=False)
         # note that we use the convention more common in diffusion literature, where t=1 is noise and t=0 is the target
         # distribution. yes, this is the opposite of the pi0 paper, and I'm sorry.
@@ -619,6 +622,15 @@ class Pi0(_model.BaseModel):
         batch_size = observation.state.shape[0]
         if noise is None:
             noise = jax.random.normal(rng, (batch_size, self.action_horizon, self.action_dim))
+        if trace:  # row 0: all senses (the served action); row 1 + i: sense i removed
+            n = len(self.senses())
+            keep = jnp.concatenate([jnp.ones((1, n), bool), ~jnp.eye(n, dtype=bool)])
+            observation = jax.tree.map(lambda x: jnp.repeat(x, n + 1, axis=0), observation)
+            observation = self.keep_senses(observation, keep)
+            noise = jnp.repeat(noise, n + 1, axis=0)
+            batch_size = n + 1
+        n_exp = 0 if self.tactile_moe is None else len(self.tactile_moe.experts)
+        acc0 = {k: jnp.zeros((batch_size, n_exp), jnp.float32) for k in ("p", "w", "vel")}
 
         # first fill KV cache with a forward pass of the prefix
         imgtext = self._embed_images_text(observation)
@@ -631,7 +643,7 @@ class Pi0(_model.BaseModel):
         _, kv_cache = self.PaliGemma.llm([prefix_tokens, None], mask=prefix_attn_mask, positions=positions)
 
         def step(carry):
-            x_t, time = carry
+            x_t, time, acc = carry
             suffix_tokens, suffix_mask, suffix_ar_mask, adarms_cond = self.embed_suffix(
                 observation, x_t, jnp.broadcast_to(time, batch_size)
             )
@@ -662,15 +674,27 @@ class Pi0(_model.BaseModel):
             assert prefix_out is None
             h = suffix_out[:, -self.action_horizon :]
             if moe_sources is not None:
-                h = h + self.tactile_moe(h, moe_sources)[0]
+                delta, aux = self.tactile_moe(h, moe_sources)
+                h = h + delta
+                if trace:  # per-expert velocity added to the action: |w_e * solo_e @ W_out|, mean over the chunk
+                    kernel = self.action_out_proj.kernel.value.astype(jnp.float32)
+                    vel = jnp.linalg.norm(jnp.einsum("bte,bted,da->btea", aux["w"], aux["solo"].astype(jnp.float32), kernel), axis=-1)
+                    acc = {"p": acc["p"] + aux["p"].mean(1), "w": acc["w"] + aux["w"].mean(1), "vel": acc["vel"] + vel.mean(1)}
             v_t = self.action_out_proj(h)
 
-            return x_t + dt * v_t, time + dt
+            return x_t + dt * v_t, time + dt, acc
 
         def cond(carry):
-            x_t, time = carry
+            x_t, time, _ = carry
             # robust to floating-point error
             return time >= -dt / 2
 
-        x_0, _ = jax.lax.while_loop(cond, step, (noise, 1.0))
-        return x_0
+        x_0, _, acc = jax.lax.while_loop(cond, step, (noise, 1.0, acc0))
+        if not trace:
+            return x_0
+        steps = jnp.round(-1.0 / dt)
+        info = {k: v[0] / steps for k, v in acc.items()}
+        # how far the chunk moves when one sense is removed (normalized action units, mean over the chunk)
+        info["influence"] = jnp.sqrt(jnp.mean(jnp.square(x_0[1:] - x_0[:1]), axis=(1, 2)))
+        info["first_step_influence"] = jnp.linalg.norm(x_0[1:, 0] - x_0[:1, 0], axis=-1)
+        return x_0[:1], info

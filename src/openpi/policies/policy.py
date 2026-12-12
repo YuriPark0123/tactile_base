@@ -1,5 +1,7 @@
 from collections.abc import Sequence
+import json
 import logging
+import os
 import pathlib
 import time
 from typing import Any, TypeAlias
@@ -63,6 +65,11 @@ class Policy(BasePolicy):
             # JAX model setup
             self._sample_actions = nnx_utils.module_jit(model.sample_actions)
             self._rng = rng or jax.random.key(0)
+        # OPENPI_MOE_TRACE=<file.jsonl>: per call, append the test-time sense influence / router weights (same action)
+        self._trace_path = os.environ.get("OPENPI_MOE_TRACE") if not self._is_pytorch_model else None
+        if self._trace_path:
+            self._sample_traced = nnx_utils.module_jit(model.sample_actions, static_argnames=("trace",))
+            self._trace_senses = list(model.senses()) if hasattr(model, "senses") else []
 
     @override
     def infer(self, obs: dict, *, noise: np.ndarray | None = None) -> dict:  # type: ignore[misc]
@@ -89,10 +96,15 @@ class Policy(BasePolicy):
 
         observation = _model.Observation.from_dict(inputs)
         start_time = time.monotonic()
-        outputs = {
-            "state": inputs["state"],
-            "actions": self._sample_actions(sample_rng_or_pytorch_device, observation, **sample_kwargs),
-        }
+        if self._trace_path:
+            actions, info = self._sample_traced(sample_rng_or_pytorch_device, observation, trace=True, **sample_kwargs)
+            rec = {"time": time.time(), "senses": self._trace_senses, "state": np.asarray(inputs["state"][0]).tolist()}
+            rec.update({k: np.asarray(v).tolist() for k, v in info.items()})
+            with open(self._trace_path, "a") as f:
+                f.write(json.dumps(rec) + "\n")
+        else:
+            actions = self._sample_actions(sample_rng_or_pytorch_device, observation, **sample_kwargs)
+        outputs = {"state": inputs["state"], "actions": actions}
         model_time = time.monotonic() - start_time
         if self._is_pytorch_model:
             outputs = jax.tree.map(lambda x: np.asarray(x[0, ...].detach().cpu()), outputs)
