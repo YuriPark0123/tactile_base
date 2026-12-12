@@ -46,30 +46,33 @@ def phases(task, st):
     return lab
 
 
+def compute(task, tag, tdir):
+    """{"episodes": .., "<phase>/<success|fail>": {calls, weight, influence, influence_share}} for one model."""
+    recs = [json.loads(x) for x in (pathlib.Path(tdir) / f"trace_{tag}.jsonl").read_text().splitlines() if x.strip()]
+    eps = M.episodes(task, tag, recs)
+    rows = []
+    for s, (ok, v, n, calls) in eps.items():
+        npz = next(M.eval_dir(task, tag).rglob(f"trajectories/{s}_*.npz"))
+        lab = phases(task, np.load(npz)["state"])
+        for i, c in enumerate(calls):
+            rows.append((ok, lab[min(n - 1, int(i / len(calls) * n))], np.array(c["w"]), np.array(c["influence"])))
+    r = {"episodes": {"success": sum(e[0] for e in eps.values()), "fail": sum(not e[0] for e in eps.values())}}
+    for ph in PHASES:
+        for ok in (True, False):
+            sel = [x for x in rows if x[0] == ok and x[1] == ph]
+            if not sel:
+                continue
+            w = np.mean([x[2] for x in sel], 0)
+            inf = np.mean([x[3] for x in sel], 0)
+            r[f"{ph}/{'success' if ok else 'fail'}"] = {
+                "calls": len(sel), "weight": np.round(w, 3).tolist(), "influence": np.round(inf, 4).tolist(),
+                "influence_share": np.round(inf / inf.sum(), 3).tolist()}
+    return r
+
+
 def main():
     tdir, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-    res = {}
-    for task, tag in TASKS.items():
-        recs = [json.loads(x) for x in (tdir / f"trace_{tag}.jsonl").read_text().splitlines() if x.strip()]
-        eps = M.episodes(task, tag, recs)
-        rows = []
-        for s, (ok, v, n, calls) in eps.items():
-            npz = next(M.eval_dir(task, tag).rglob(f"trajectories/{s}_*.npz"))
-            lab = phases(task, np.load(npz)["state"])
-            for i, c in enumerate(calls):
-                rows.append((ok, lab[min(n - 1, int(i / len(calls) * n))], np.array(c["w"]), np.array(c["influence"])))
-        r = {"episodes": {"success": sum(e[0] for e in eps.values()), "fail": sum(not e[0] for e in eps.values())}}
-        for ph in PHASES:
-            for ok in (True, False):
-                sel = [x for x in rows if x[0] == ok and x[1] == ph]
-                if not sel:
-                    continue
-                w = np.mean([x[2] for x in sel], 0)
-                inf = np.mean([x[3] for x in sel], 0)
-                r[f"{ph}/{'success' if ok else 'fail'}"] = {
-                    "calls": len(sel), "weight": np.round(w, 3).tolist(), "influence": np.round(inf, 4).tolist(),
-                    "influence_share": np.round(inf / inf.sum(), 3).tolist()}
-        res[task] = r
+    res = {task: compute(task, tag, tdir) for task, tag in TASKS.items()}
     out.write_text(json.dumps(res, indent=1))
     for task, r in res.items():
         print(f"== {task} {r['episodes']}   [top, gripper, touch]")

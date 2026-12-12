@@ -68,6 +68,9 @@ class Policy(BasePolicy):
         # OPENPI_MOE_TRACE=<file.jsonl>: per call, append the test-time sense influence / router weights (same action)
         self._trace_path = os.environ.get("OPENPI_MOE_TRACE") if not self._is_pytorch_model else None
         if self._trace_path:
+            # OPENPI_MOE_TRACE_EVERY=k: trace only every k-th call (the traced pass costs ~2x a plain one)
+            self._trace_every = max(1, int(os.environ.get("OPENPI_MOE_TRACE_EVERY", "1")))
+            self._trace_calls = 0
             self._sample_traced = nnx_utils.module_jit(model.sample_actions, static_argnames=("trace",))
             self._trace_senses = list(model.senses()) if hasattr(model, "senses") else []
 
@@ -96,7 +99,11 @@ class Policy(BasePolicy):
 
         observation = _model.Observation.from_dict(inputs)
         start_time = time.monotonic()
+        trace_now = False
         if self._trace_path:
+            trace_now = self._trace_calls % self._trace_every == 0
+            self._trace_calls += 1
+        if trace_now:
             actions, info = self._sample_traced(sample_rng_or_pytorch_device, observation, trace=True, **sample_kwargs)
             rec = {"time": time.time(), "senses": self._trace_senses, "state": np.asarray(inputs["state"][0]).tolist()}
             rec.update({k: np.asarray(v).tolist() for k, v in info.items()})
