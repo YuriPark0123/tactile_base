@@ -361,19 +361,19 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 - **gear r5 데이터 + 접촉 상태 토큰 / event head:** 20/50, 25/50.
 - **margin loss (초기 실험):** 잘못된 촉각을 넣으면 손실이 더 커지도록 강제했습니다. USB 0/53으로 중단했습니다.
 
-## 감각별 MoE (`_sense`, DAgger 5k 모델에서 +3k step) — 2026-12-12, 평가 진행 중
+## 감각별 MoE (DAgger 5k 모델에서 +3k / +5k step) — 2026-12-13 08시, 평가 진행 중
 
-논문 형식 정리: [paper_moe.md](paper_moe.md)
+논문 형식 정리: [paper_moe.md](paper_moe.md). 2026-12-13부터 `_sense_nodrop`만 학습·평가한다(`_sense`는 paper_moe.md 부록 A).
 
-| 모델 | USB | gear | chip |
-|---|---|---|---|
-| `_sense` (감각 제거 p=0.3) | 30/58 (52%) | 56/71 (79%) | 5/5 |
-| `_sense_nodrop` | 39/58 (67%) | 49/58 (84%) | 8/8 |
-| 참고: DAgger 5k | 73% | 86% | 88% |
+| 모델 | USB | gear | chip | can |
+|---|---|---|---|---|
+| `_sense_nodrop` +5k | 16/24 (67%) | 17/20 (85%) | 19/20 (95%) | 23/26 (88%) |
+| `_sense_nodrop` +3k | 39/58 (67%) | 49/58 (84%) | 8/8 | 2/8 |
+| `_sense` +3k (감각 제거 p=0.3) | 30/58 (52%) | 56/71 (79%) | 5/5 | – |
+| 참고: DAgger 5k (기준선) | 73% | 86% | 88% | 79% |
 
-- 실패 유형, 감각별 기여(학습 프레임 Shapley + 테스트 중 trace), `_sense` vs nodrop 비교: [sense_analysis.md](sense_analysis.md)
+- 같은 seed로 짝지으면 +5k와 기준선은 네 과제 모두 같다(USB 16 vs 18, gear 17 vs 18, chip 19 vs 19, can 23 vs 21; p ≥ 0.69).
 - 요약
-  - router가 촉각 expert를 거의 쓰지 않아 MoE가 성능을 바꾸지 못했다.
-  - USB는 접촉 후 감각에 반응하지 않고 멈춰서, gear는 접촉 후 감각에 과민하게 흔들려서 실패한다.
-  - USB에서 감각 제거 학습이 정렬 실패를 늘렸을 가능성이 있다(p=0.16, 미확정).
-- can은 아직 업로드 전. 최신 수치는 평가 서버의 `logs/sense_status.txt`.
+  - +5k에서 router가 USB·chip 접촉 구간에서 촉각 expert를 고르기 시작했다(0.21–0.33, +3k 0.01–0.06). 하지만 촉각을 빼도 행동 변화는 작아(USB 0.004) 성능은 기준선과 같다.
+  - gear·chip·can의 결정적 단계에서 성공 에피소드가 촉각 expert를 더 골랐다. USB는 실패 쪽이 더 고르지만 회복하지 못한다.
+- 모델별 자동 분석(단계별 감각 사용, 성공 vs 실패, 클립): 평가 서버 `analysis/auto/auto_report.md`, 스크립트 `scripts/analysis/auto_report.py`. 최신 성공률은 `logs/sense_status.txt`.

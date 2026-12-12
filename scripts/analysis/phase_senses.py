@@ -22,7 +22,7 @@ from analyze_sense import fk  # noqa: E402
 
 PHASES = ["approach", "grasp", "carry", "contact"]
 TASKS = {"insert_USB": M.MODELS["insert_USB"], "gear_assembly": M.MODELS["gear_assembly"],
-         "grasp_chip": M.MODELS["grasp_chip"]}
+         "grasp_chip": M.MODELS["grasp_chip"], "empty_can_selection": M.MODELS["empty_can_selection"]}
 
 
 def phases(task, st):
@@ -31,8 +31,11 @@ def phases(task, st):
     if task == "insert_USB":
         g = int(np.argmin(z[:100]))
     else:
-        closed = st[:, 7] < st[0, 7] - 0.005
-        g = int(np.argmax(closed)) if closed.any() else n
+        # first close after the gripper has opened (can starts half closed)
+        wmax = st[:50, 7].max()
+        o = int(np.argmax(st[:, 7] >= wmax - 1e-3))
+        closed = st[o:, 7] < wmax - 0.005
+        g = o + int(np.argmax(closed)) if closed.any() else n
     lab = np.array(["approach"] * n, dtype=object)
     lab[max(0, g - 5):min(n, g + 15)] = "grasp"
     if g + 15 < n:
