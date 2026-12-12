@@ -32,7 +32,7 @@ CLOSED = {"insert_USB": 0.003, "gear_assembly": 0.012, "grasp_chip": 0.03, "empt
 def episodes(tag):
     task = next(t for t in CLOSED if t in tag)
     eps = []
-    for d in glob.glob(str(R / task / f"*{tag}*")):
+    for d in [x for x in (R / task / tag, R / task / f"deploy_{tag}") if x.exists()]:  # exact: not the -5k dirs
         d = pathlib.Path(d)
         dur = {}
         for lp in d.rglob("log.log"):

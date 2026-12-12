@@ -25,7 +25,7 @@ def failure_modes():
               "other": "other"}
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.7))
     for ax, (task, ms) in zip(axes, modes.items()):
-        names = list(E[task])
+        names = [n for n in E[task] if not n.startswith("sense (")]  # main text: no _sense (dropout) model
         for i, name in enumerate(names):
             eps = E[task][name]
             cnt = collections.Counter(e["mode"] for e in eps.values() if not e["ok"])
@@ -37,7 +37,7 @@ def failure_modes():
                             label=labels[m] if i == 0 or not any(h.get_label() == labels[m] for h in ax.patches) else None)
                 left += k
             ax.text(left + 1, i, f"{left:.0f}% fail (n={len(eps)})", va="center", color=INK2, fontsize=8)
-        ax.set_yticks(range(len(names)), names)
+        ax.set_yticks(range(len(names)), [{"dagger (5k)": "baseline: DAgger", "sense_nodrop (3k)": "MoE _sense_nodrop (+3k)"}.get(n, n) for n in names])
         ax.invert_yaxis()
         ax.set_xlim(0, 60)
         ax.set_xlabel("episodes failed, by final state (%)")
@@ -49,6 +49,7 @@ def failure_modes():
                  color=INK, fontsize=10)
     fig.tight_layout()
     fig.savefig(OUT / "sense_failure_modes.png", dpi=150)
+    print("failure modes", names)
 
 
 def shares():
