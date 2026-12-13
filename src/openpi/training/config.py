@@ -1509,6 +1509,8 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
     for _pre, _suf, _drop, _kw in (
         ("openvtla", "sense", 0.3, {}),
         ("openvtla", "sense_nodrop", 0.0, {}),
+        # dense routing: all three experts mixed by the router softmax (top-2 of 3 starved the touch expert of gradient)
+        ("openvtla", "sense_nodrop_dense", 0.0, {"moe": {**_SENSE, "top_k": 3}}),
         ("pi05_vision", "sense", 0.3,
          {"tactile_mode": None, "base_ckpt": f"./checkpoints/pi05_vision_{_task}/baseline/19999"}),
         # from 2026-12-13 only the no-dropout variant is trained (it was better on USB, equal elsewhere)
@@ -1517,7 +1519,7 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
     ):
         _CONFIGS.append(_openvitac_dagger_config(
             f"{_pre}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
-            moe=_SENSE, sense_drop_prob=_drop, **_kw))
+            **{"moe": _SENSE, **_kw}, sense_drop_prob=_drop))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
