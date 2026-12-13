@@ -9,6 +9,7 @@ frame source (POLICY green / EXPERT orange), and the tactile event labels of the
 Also writes index.md (one row per episode).
 
     uv run scripts/render_dagger_videos.py --dataset <.../lerobot/openvitac/<task>_dagger_gelsight> --out <dir> [--fps 20]
+        [--episodes 3 5]   # only these episodes; a demo dataset (<task>_gelsight, no frame_info) renders as DEMO
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, HDR = 448, 72
 GREEN, ORANGE, RED, GREY, WHITE = (40, 160, 70), (230, 130, 20), (210, 40, 40), (110, 110, 110), (255, 255, 255)
+BLUE = (50, 90, 190)
 
 
 def font(size):
@@ -63,44 +65,60 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--fps", type=int, default=20)
     ap.add_argument("--labels", nargs="*", default=None, help="label names to show (default: all event_*.npy)")
+    ap.add_argument("--row", action="store_true", help="1x4 layout (head | wrist | left | right tactile), 896 wide")
+    ap.add_argument("--episodes", type=int, nargs="*", default=None, help="episode indices to render (default: all)")
     a = ap.parse_args()
     ds = pathlib.Path(a.dataset)
     task_name = ds.name.replace("_gelsight", "")
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    global W
+    W = 4 * 224 if a.row else 448
+    body = 224 if a.row else 448
+    pos = [(j * 224, HDR) for j in range(4)] if a.row else [((j % 2) * 224, HDR + (j // 2) * 224) for j in range(4)]
     tac = ds / "tactile"
-    fi = np.load(tac / "frame_info.npz")
-    labels, classes = load_labels(tac)
+    # demo datasets (scripted expert, no DAgger metadata) have no frame_info / segments: render as DEMO
+    demo = not (tac / "frame_info.npz").exists()
+    fi = None if demo else np.load(tac / "frame_info.npz")
+    labels, classes = load_labels(tac) if tac.exists() else ({}, {})
     if a.labels is not None:
         labels = {k: v for k, v in labels.items() if k in a.labels}
-    segs = json.loads((tac / "anytouch2_meta.json").read_text()).get("segments", [])
+    meta = tac / "anytouch2_meta.json"
+    segs = [] if demo or not meta.exists() else json.loads(meta.read_text()).get("segments", [])
     f_big, f_small = font(15), font(13)
     rows = []
     for ep, p in enumerate(sorted(glob.glob(str(ds / "data/chunk-*/episode_*.parquet")))):
         t = pq.read_table(p)
         idx = np.asarray(t.column("index"))
         ep_i = int(np.asarray(t.column("episode_index"))[0])
+        if a.episodes is not None and ep_i not in a.episodes:
+            continue
         seg = segs[ep_i] if ep_i < len(segs) else {}
-        seed = int(fi["seed"][idx[0]])
-        kind = seg.get("kind", "?")
-        name = f"ep{ep_i:03d}_seed{seed}_{kind}.mp4"
+        fidx = np.asarray(t.column("frame_index"))
+        seed = "-" if demo else int(fi["seed"][idx[0]])
+        kind = "demo" if demo else seg.get("kind", "?")
+        name = f"ep{ep_i:03d}_demo.mp4" if demo else f"ep{ep_i:03d}_seed{seed}_{kind}.mp4"
         cols = {k: t.column(k).to_pylist() for k in ("image", "wrist_image", "left_tactile_image", "right_tactile_image")}
         proc = subprocess.Popen(
-            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{HDR + 448}",
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{HDR + body}",
              "-r", str(a.fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", "-movflags", "+faststart",
              str(out / name)], stdin=subprocess.PIPE)
         n_exp = n_hot = 0
         for i, g in enumerate(idx):
-            canvas = Image.new("RGB", (W, HDR + 448), (20, 20, 20))
+            canvas = Image.new("RGB", (W, HDR + body), (20, 20, 20))
             ims = [Image.open(io.BytesIO(cols[k][i]["bytes"])).convert("RGB").resize((224, 224)) for k in cols]
             for j, im in enumerate(ims):
-                canvas.paste(im, ((j % 2) * 224, HDR + (j // 2) * 224))
+                canvas.paste(im, pos[j])
             d = ImageDraw.Draw(canvas)
-            src = int(fi["source"][g])
-            n_exp += src
-            d.rectangle([0, 0, W, 22], fill=ORANGE if src else GREEN)
-            d.text((6, 3), f"ep {ep_i}  seed {seed}  frame {int(fi['frame'][g])}  {'EXPERT' if src else 'POLICY'}",
-                   fill=WHITE, font=f_big)
+            if demo:
+                d.rectangle([0, 0, W, 22], fill=BLUE)
+                d.text((6, 3), f"ep {ep_i}  frame {int(fidx[i])}  DEMO (scripted expert)", fill=WHITE, font=f_big)
+            else:
+                src = int(fi["source"][g])
+                n_exp += src
+                d.rectangle([0, 0, W, 22], fill=ORANGE if src else GREEN)
+                d.text((6, 3), f"ep {ep_i}  seed {seed}  frame {int(fi['frame'][g])}  {'EXPERT' if src else 'POLICY'}",
+                       fill=WHITE, font=f_big)
             d.text((6, 25), f"{task_name}  segment: {kind}", fill=WHITE, font=f_small)
             x, y = 6, 43
             for ln, arr in labels.items():
@@ -113,14 +131,15 @@ def main():
                 d.text((x, y), txt, fill=col, font=f_small)
                 x += w + 14
             for j, lab in enumerate(("head", "wrist", "left tactile", "right tactile")):
-                d.text(((j % 2) * 224 + 4, HDR + (j // 2) * 224 + 2), lab, fill=WHITE, font=f_small)
+                d.text((pos[j][0] + 4, pos[j][1] + 2), lab, fill=WHITE, font=f_small)
             proc.stdin.write(np.asarray(canvas).tobytes())
         proc.stdin.close()
         proc.wait()
         rows.append((ep_i, seed, kind, len(idx), n_exp, n_hot, name))
         print(f"{name}: {len(idx)} frames", flush=True)
     first = next(iter(labels), "-")
-    lines = [f"# {task_name}: DAgger training data, one video per episode ({a.fps} fps)", "",
+    what = "demo training data (scripted expert)" if demo else "DAgger training data"
+    lines = [f"# {task_name}: {what}, one video per episode ({a.fps} fps)", "",
              f"Labels shown: {', '.join(labels) or '-'}. Event-positive count uses `{first}`.", "",
              "| episode | seed | segment | frames | expert frames | event frames | video |", "|---|---|---|---|---|---|---|"]
     lines += [f"| {e} | {s} | {k} | {n} | {ne} | {nh} | [{v}]({v}) |" for e, s, k, n, ne, nh, v in rows]

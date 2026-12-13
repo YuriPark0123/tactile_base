@@ -17,7 +17,7 @@ RUN=r1; [[ $SEED == 42 ]] || RUN="r1_s$SEED"
 
 if [[ -z "${CONFIGS:-}" ]]; then
   CONFIGS=""
-  for T in insert_USB gear_assembly empty_can_selection grasp_chip; do
+  for T in insert_USB empty_can_selection gear_assembly grasp_chip; do
     S=""; [[ $T == gear_assembly ]] && S=_sel
     # only the no-dropout variant from 2026-12-13 (_sense, dropout 0.3, stays available via CONFIGS=...)
     if [[ $STAGE == 1 ]]; then CONFIGS+=" openvtla_${T}_dagger${S}_sense_nodrop"
