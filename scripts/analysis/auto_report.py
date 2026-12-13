@@ -117,7 +117,7 @@ def main():
     tdir, out = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
     md = ["# MoE (no dropout) — automatic analysis", "",
           "Columns: [top view, gripper view, touch]. influence = action change when that sense is removed (same noise).", ""]
-    for tf in sorted(tdir.glob("trace_*_sense_nodrop-*.jsonl")):
+    for tf in sorted(tdir.glob("trace_*_sense_nodrop*-*.jsonl")):
         tag = tf.stem[len("trace_"):]
         task = task_of(tag)
         odir = out / tag

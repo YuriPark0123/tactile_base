@@ -87,7 +87,7 @@ def main():
     idx = json.loads(idx_p.read_text()) if idx_p.exists() else {}
     from huggingface_hub import HfApi
     api = HfApi()
-    for tf in sorted(tdir.glob("trace_*_sense_nodrop-*-5k.jsonl")):
+    for tf in sorted(tdir.glob("trace_*_sense_nodrop*-5k.jsonl")):
         tag = tf.stem[len("trace_"):]
         task = task_of(tag)
         try:
