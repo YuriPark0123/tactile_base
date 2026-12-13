@@ -1238,6 +1238,7 @@ def _openvitac_dagger_config(
     attn_floor: float = 0.04,
     moe: dict[str, Any] | None = None,  # tactile_moe_* fields of Pi0Config (docs/moe.md)
     sense_drop_prob: float = 0.0,
+    tactile_prefix: bool = True,
 ):
     base = _openvitac_config(name, task, tactile_mode=tactile_mode, vision_feature_mask_prob=vision_mask_prob)
     dagger_repo = dagger_repo or f"openvitac/{task}_dagger_gelsight"
@@ -1258,6 +1259,7 @@ def _openvitac_dagger_config(
         tactile_attn_floor=attn_floor,
         **({} if moe is None else {"tactile_moe": True, **{f"tactile_moe_{k}": v for k, v in moe.items()}}),
         sense_drop_prob=sense_drop_prob,
+        tactile_prefix=tactile_prefix,
     )
     ckpt = base_ckpt or _dagger_base_ckpt(task)
     demos = f"openvitac/{task}_gelsight"
@@ -1520,6 +1522,17 @@ for _task, _repo in (("empty_can_selection", None), ("insert_USB", None), ("gras
         _CONFIGS.append(_openvitac_dagger_config(
             f"{_pre}_{_task}_dagger{_sfx}_{_suf}", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
             **{"moe": _SENSE, **_kw}, sense_drop_prob=_drop))
+
+# Touch only through the MoE (docs/moe.md, v2): the backbone is the vision-only model and never sees touch; the AnyTouch2
+# tokens reach the action only through the touch expert (with the two camera experts, dense routing). So the router weight
+# of touch IS the policy's use of touch, and the gain over the vision-only model is what the MoE adds with touch.
+#   pi05_vision_<task>_dagger[_sel]_touchmoe   vision backbone + per-sense MoE (top, gripper, touch), top_k 3
+for _task, _repo in (("insert_USB", None), ("empty_can_selection", None), ("gear_assembly", _SEL), ("grasp_chip", None)):
+    _sfx = "_sel" if _task == "gear_assembly" else ""
+    _CONFIGS.append(_openvitac_dagger_config(
+        f"pi05_vision_{_task}_dagger{_sfx}_touchmoe", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
+        tactile_mode="cls_pool2", tactile_prefix=False, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999",
+        moe={**_SENSE, "top_k": 3}, sense_drop_prob=0.0))
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 

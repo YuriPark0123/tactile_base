@@ -136,6 +136,8 @@ class Pi0Config(_model.BaseModelConfig):
     # Training only: with this probability a sample keeps only a random subset of its senses (possibly none), in the
     # whole model. Makes the policy well defined on every subset, which measuring contributions requires.
     sense_drop_prob: float = 0.0
+    # False: the AnyTouch2 tokens are NOT put in the VLM prefix; touch reaches the action only through the MoE touch expert
+    tactile_prefix: bool = True
 
     def __post_init__(self):
         if self.max_token_len is None:

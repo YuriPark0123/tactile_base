@@ -3,6 +3,7 @@
 #   bash scripts/train_moe.sh                 # stage 1: per-sense MoE (_sense) and its _nodrop control, 4 tasks
 #   STAGE=2 bash scripts/train_moe.sh         # stage 2: vision-only per-sense MoE (no dropout), 4 tasks
 #   STAGE=dense bash scripts/train_moe.sh     # dense routing (all 3 experts, top_k=3), no dropout, 4 tasks
+#   STAGE=touchmoe bash scripts/train_moe.sh  # vision-only backbone, touch ONLY through the MoE (dense), 4 tasks
 #   CONFIGS="openvtla_insert_USB_dagger_sense" SEED=43 bash scripts/train_moe.sh
 #   DRY=1 ...                                 # only print what would run
 # Env: HF_LEROBOT_HOME, OPENPI_DATA_HOME (required); UPLOAD=1 pushes each finished model to HF (yrpark/...);
@@ -21,6 +22,7 @@ if [[ -z "${CONFIGS:-}" ]]; then
     # only the no-dropout variant from 2026-12-13 (_sense, dropout 0.3, stays available via CONFIGS=...)
     if [[ $STAGE == 1 ]]; then CONFIGS+=" openvtla_${T}_dagger${S}_sense_nodrop"
     elif [[ $STAGE == dense ]]; then CONFIGS+=" openvtla_${T}_dagger${S}_sense_nodrop_dense"
+    elif [[ $STAGE == touchmoe ]]; then CONFIGS+=" pi05_vision_${T}_dagger${S}_touchmoe"
     else CONFIGS+=" pi05_vision_${T}_dagger${S}_sense_nodrop"; fi
   done
 fi

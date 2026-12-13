@@ -128,6 +128,7 @@ class Pi0(_model.BaseModel):
         self.action_out_proj = nnx.Linear(action_expert_config.width, config.action_dim, rngs=rngs)
 
         self.tactile_tokens = config.tactile_tokens
+        self.tactile_prefix = bool(getattr(config, "tactile_prefix", True))
         self.tactile_dtype = config.dtype
         if config.tactile_tokens > 0:
             width = paligemma_config.width
@@ -299,7 +300,7 @@ class Pi0(_model.BaseModel):
         tactile_state_token, one contact-state token (embedded predicted state distribution) follows the tactile tokens;
         `state_target` [*b, K] / `state_teacher` [*b] (training) replace the prediction by the ground truth per sample."""
         tokens, input_mask, ar_mask = [], [], []
-        if self.tactile_tokens > 0:
+        if self.tactile_tokens > 0 and self.tactile_prefix:
             if tactile is None:
                 raise ValueError("Model has a tactile projector but observation.tactile is None")
             tt = self._tactile_tokens(tactile)
