@@ -1,7 +1,7 @@
 """Rollout clips with the per-sense weights of every frame (from the OPENPI_MOE_TRACE test-time trace).
 
 Panel under the video, per policy call that produced the frame's action:
-  left : router weight of each sense expert (top-2, sums to 1)
+  left : router weight of each sense expert (sums to 1)
   right: action change when that sense is removed (RMS over the 50-step chunk, normalized units; same noise)
   strip: both over the whole episode, with a cursor at the current frame.
 
@@ -106,7 +106,7 @@ def render(task, tag, seed, ok, video, calls, dst):
         d.text((12, 12), f"{task} | MoE _sense_nodrop | seed {seed} | {'SUCCESS' if ok else 'FAIL'} | policy call {k + 1}/{len(calls)}",
                font=big, fill="white")
         y0 = H + head + 8
-        bar_block(d, 16, y0, 460, "router weight (top-2 experts, sum 1)", w[k], 1.0, "{:.2f}", big, small)
+        bar_block(d, 16, y0, 460, "router weight (sum 1)", w[k], 1.0, "{:.2f}", big, small)
         bar_block(d, 490, y0, 460, "action change if this sense is removed", infl[k], imax, "{:.3f}", big, small)
         # strip
         sy = y0 + 112

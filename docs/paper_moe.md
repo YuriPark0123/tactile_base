@@ -491,8 +491,8 @@ flow matching 손실에 세 항을 더한다. `r = u_t − W_out(h)`는 기준�
 | 슬라이드 | 캡처 | 영상 · 시점 | 설명 |
 |---|---|---|---|
 | 2 과제 소개 | `captures_5k/insert_USB_S_seed10000_k2`, `gear_assembly_S_seed10000_k3`, `grasp_chip_S_seed10000_k3`, `empty_can_selection_S_seed10000_k3` | 각 과제 `success_seed10000` · 6.2 / 10.6 / 15.3 / 4.3초 | 네 과제의 핵심 접촉 순간: 삽입, 축 끼우기, 쥐고 옮기기, 들어서 무게 판단 |
-| 4 build-up 영상 | `stills/10_dagger_usb_b_takeover`, `01_usb_demo_vs_dagger_a/b`, `03_gear_touch_ablation_a/b` | `10_dagger_collection_usb_seed20001`, `01_usb_demo_vs_dagger_seed10000`, `03_gear_touch_ablation_seed10000` | DAgger 수집(전문가 개입), demo vs DAgger(24→73%), 촉각 고정(gear 18→0) |
-| 6 한계 영상 | `stills/06_…_a/b`, `05_…_a/b` | `06_gear_cameras_off_in_contact_seed10000`, `05_gear_vision_vs_tactile_seed10005` | 접촉 중 카메라 끄면 0/50, vision-only는 축 옆 8 mm에서 멈춤 |
+| 4 build-up 영상 | `stills/10_dagger_usb_b_takeover`, `01_usb_demo_vs_dagger_a/b`, `03_gear_touch_ablation_a/b` | `dagger_collection_insert_USB`, `demo_vs_dagger_insert_USB`, `touch_ablation_gear_assembly` | DAgger 수집(전문가 개입), demo vs DAgger(24→73%), 촉각 고정(gear 18→0) |
+| 6 한계 영상 | `stills/06_…_a/b`, `05_…_a/b` | `cameras_off_in_contact_gear_assembly`, `vision_vs_tactile_gear_assembly` | 접촉 중 카메라 끄면 0/50, vision-only는 축 옆 8 mm에서 멈춤 |
 | 15 USB | `insert_USB_S_seed10000_k2`, `insert_USB_F_seed10001_k3`, `insert_USB_F_seed10004_k4` | 성공 6.2초 · 실패(못 밀어 넣음) 12.3초 · 실패(어긋남) 7.5초 | 실패는 6초부터 얹힌 채 누르기만, touch weight 0.36인데 회복 없음 |
 | 16 gear | `gear_assembly_S_seed10000_k3`, `gear_assembly_F_seed10010_k4`, `gear_assembly_F_seed10019_k4` | 성공 10.6초 · 실패(축 미삽입) 12.1초 · 실패(못 돌림) 19.5초 | 성공은 축 끼울 때 touch 0.25, 실패는 0.03이고 top·touch 영향이 커지며 흔들림 |
 | 17 chip | `grasp_chip_S_seed10000_k3`, `grasp_chip_F_seed10003_k3`, `grasp_chip_F_seed10003_k4` | 성공 15.3초 · 실패 12.6초, 22.3초 | 성공은 운반 중 touch 0.43, 실패는 잡은 직후 0.48 → 깨지기 직전 0.04 |
