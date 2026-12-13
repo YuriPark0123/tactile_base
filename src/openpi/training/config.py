@@ -1532,7 +1532,7 @@ for _task, _repo in (("insert_USB", None), ("empty_can_selection", None), ("gear
     _CONFIGS.append(_openvitac_dagger_config(
         f"pi05_vision_{_task}_dagger{_sfx}_touchmoe", _task, event_name=DAGGER_TASKS[_task][0], dagger_repo=_repo,
         tactile_mode="cls_pool2", tactile_prefix=False, base_ckpt=f"./checkpoints/pi05_vision_{_task}/baseline/19999",
-        moe={**_SENSE, "top_k": 3}, sense_drop_prob=0.0))
+        moe={**_SENSE, "top_k": 3, "balance_weight": 0.0}, sense_drop_prob=0.0))  # no balance loss: the dense USB run (balance 0.001) went uniform (1/3 each)
 
 _CONFIGS_DICT = {config.name: config for config in _CONFIGS}
 
