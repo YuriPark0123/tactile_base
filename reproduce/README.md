@@ -16,7 +16,7 @@
 | Claude 메모리(작업 규칙 메모) | 같은 HF 저장소 `code/claude_memory.tar.gz` |
 | 학습 데이터(LeRobot), DAgger raw | HF `yrpark/openvitac-openvtla-data` |
 | 모델 체크포인트 | HF `yrpark/openvtla-*`, `yrpark/pi05-vision-*`, `yrpark/n0vtla-*` |
-| 평가 결과·영상, trace, 분석, 로그, 기타 데이터 | HF `yrpark/openvitac-workspace-backup`(`/workspace` 구조 그대로: `OpenViTac/eval_result/`, `openpi_data/...`) |
+| 평가 결과·영상, trace, 분석, 로그 | 필요하면 다시 rollout. 같은 HF 저장소에 일부(약 85%)만 올라가 있음 (`OpenViTac/eval_result/`, `openpi_data/...`) |
 | 발표 영상 | HF `yrpark/openvitac-presentation-videos` |
 | 환경 명세 | 이 폴더: `conda_OpenViTac.yml`, `pip_freeze_OpenViTac.txt`, `apt_commands.txt`, `dpkg_list.txt`, `tool_versions.txt` |
 
