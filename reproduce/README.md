@@ -8,9 +8,12 @@
 |---|---|
 | 이 저장소(openpi fork: OpenVTLA, MoE, 분석 스크립트) | GitHub `YuriPark0123/tactile_base` |
 | 평가 서버 스크립트(`sense_eval.py`, `eval_queue.py`, watchdog 등) | 이 저장소 `eval_server/` (원래 위치 `/workspace/openpi_data/logs/`) |
-| OpenViTac 시뮬레이터 코드(수정본, TacEx·빌드된 libuipc 포함) | HF private `yrpark/openvitac-workspace-backup`의 `code/openvitac_code.tar.gz` (+ GitHub 백업 예정) |
+| OpenViTac 시뮬레이터 코드(수정본, TacEx·빌드된 libuipc 포함) | HF private `yrpark/openvitac-workspace-backup`의 `code/openvitac_code.tar.gz`. git 브랜치 `tactile-vla`(GitHub 저장소 생성 후 push) |
 | IsaacLab·cuRobo(빌드 산출물 포함, `.git` 제외) | 같은 HF 저장소 `code/openvitac_third_party_built.tar.gz`. 커밋은 `third_party_pins.txt` |
 | conda env `OpenViTac` 전체 (conda-pack) | 같은 HF 저장소 `conda_OpenViTac.tar.gz` |
+| conda env `vtla` (N0-VTLA 비교 모델 서버) | 같은 HF 저장소 `conda_vtla.tar.gz`, 명세 `conda_vtla.yml`, `pip_freeze_vtla.txt` |
+| 이 저장소에 커밋 안 된 작업 파일 | 같은 HF 저장소 `code/uncommitted/` |
+| Claude 메모리(작업 규칙 메모) | 같은 HF 저장소 `code/claude_memory.tar.gz` |
 | 학습 데이터(LeRobot), DAgger raw | HF `yrpark/openvitac-openvtla-data` |
 | 모델 체크포인트 | HF `yrpark/openvtla-*`, `yrpark/pi05-vision-*`, `yrpark/n0vtla-*` |
 | 평가 결과·영상, trace, 분석, 로그, 기타 데이터 | HF `yrpark/openvitac-workspace-backup`(`/workspace` 구조 그대로: `OpenViTac/eval_result/`, `openpi_data/...`) |

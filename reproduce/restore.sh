@@ -41,6 +41,12 @@ fi
 # 3) tactile_base python env
 cd /workspace/tactile_base && git submodule update --init third_party/AnyTouch2 third_party/N0-VTLA || true
 GIT_LFS_SKIP_SMUDGE=1 uv sync && GIT_LFS_SKIP_SMUDGE=1 uv pip install -e .
+# 3b) conda env "vtla" (N0-VTLA SOTA baseline server, editable install of third_party/N0-VTLA)
+if [ "$MODE" = backup ]; then
+  dl conda_vtla.tar.gz && mkdir -p /root/miniconda3/envs/vtla && tar -C /root/miniconda3/envs/vtla -xzf /tmp/bk/conda_vtla.tar.gz \
+    && /root/miniconda3/envs/vtla/bin/conda-unpack && rm -f /tmp/bk/conda_vtla.tar.gz
+  /root/miniconda3/envs/vtla/bin/pip install --no-deps -e /workspace/tactile_base/third_party/N0-VTLA || true
+fi
 # 4) AnyTouch2 tactile encoder weights
 $HF download xxuan01/AnyTouch2-Model checkpoint-4frames.pth >/dev/null
 # 5) eval server scripts + small data (datasets: hf download yrpark/openvitac-openvtla-data; models: hf download yrpark/<model>)
