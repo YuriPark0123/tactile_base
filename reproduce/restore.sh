@@ -30,7 +30,7 @@ if [ "$MODE" = backup ]; then
   rm -rf /tmp/bk/conda_OpenViTac.tar.gz
 else
   # from scratch: OpenViTac code from git, then the upstream installer (creates the conda env, compiles libuipc)
-  git clone "$OV_REPO" /workspace/OpenViTac
+  git clone -b tactile-vla "$OV_REPO" /workspace/OpenViTac
   cd /workspace/OpenViTac/third_party
   while read -r name url sha; do [ "$name" = AnyTouch2 ] && continue
     git clone -q "$url" "$name" && git -C "$name" checkout -q "$sha"; done < <(grep -v '^AnyTouch2' /workspace/tactile_base/reproduce/third_party_pins.txt)

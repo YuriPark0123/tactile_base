@@ -30,7 +30,7 @@ ENV PATH=/root/.local/bin:/root/miniconda3/bin:$PATH
 
 WORKDIR /workspace
 ARG RESTORE=backup
-ARG OPENVITAC_REPO=""
+ARG OPENVITAC_REPO="https://github.com/YuriPark0123/openvitac-workspace-backup.git"
 COPY . /workspace/tactile_base
 RUN --mount=type=secret,id=hf_token,required=false \
     bash /workspace/tactile_base/reproduce/restore.sh "${RESTORE}" "${OPENVITAC_REPO}"
