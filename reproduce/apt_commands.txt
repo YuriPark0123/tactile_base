@@ -1,0 +1,4 @@
+apt-get install -y --no-install-recommends build-essential curl ca-certificates git git-lfs pkg-config unzip zip tar wget autoconf automake libtool tmux ffmpeg vim less htop tzdata libatomic1 libegl1 libgl1 libgles2 libglx0 libglu1-mesa libglvnd0 libgomp1 libsm6 libice6 libxi6 libxrandr2 libxt6 libxext6 libxrender1 libxfixes3 libxcursor1 libxinerama1 libxcomposite1 libxdamage1 libxtst6 libxss1 libxxf86vm1 libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 xauth libfreetype6 libfontconfig1 libnss3 libasound2 libglib2.0-0 libgtk-3-0 libvulkan1 vulkan-tools libssl3 openssl tigervnc-standalone-server tigervnc-common tigervnc-tools dbus-x11 xfce4 xfce4-terminal x11-xserver-utils mesa-utils net-tools iptables
+apt-get install -y tailscale tailscale-archive-keyring
+apt-get install -y cmake build-essential git-lfs
+apt-get install -y sudo
