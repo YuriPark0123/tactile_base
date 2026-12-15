@@ -3,7 +3,7 @@
 ![architecture](figures/moe_architecture.png)
 
 **질문:** 접촉 조작에서 top view, gripper view, 촉각이 행동에 각각 얼마나, 어느 순간에 기여하는가.
-아직 학습 전이라 성능과 기여도 결과는 없습니다.
+**결과 (2026-12-15, 50회):** top-2, dense, touchmoe 모두 기준선 OpenVTLA DAgger보다 유의하게 낫지 않습니다. dense와 touchmoe는 router가 1/3씩 균등하게 수렴했습니다. 표와 분석은 [results.md](results.md)의 "감각별 MoE" 두 절, 논문 형식은 [paper_moe.md](paper_moe.md).
 
 ## 왜 이렇게 설계했나
 
@@ -53,6 +53,8 @@ OPENPI_DROP_SENSES=touch uv run scripts/serve_policy.py ...   # 시뮬레이터�
 | **`..._sense`** | 본 모델 | 감각별 기여도, DAgger보다 나은가 |
 | **`..._sense_nodrop`** | 감각 빼기 없음 | 기여도를 재려고 감각을 뺀 것이 성능을 떨어뜨리는가 |
 | `pi05_vision_..._sense` | 카메라 2개만 | 성능 이득이 있다면 촉각 덕분인가 |
+| `..._sense_nodrop_dense` (`STAGE=dense`) | router가 3개 expert를 모두 섞음(top_k=3) | top-2가 촉각 expert를 덜 학습시켰나 |
+| `pi05_vision_..._touchmoe` (`STAGE=touchmoe`) | vision-only backbone, 촉각은 MoE로만, balance 0 | 촉각이 router를 거쳐야만 들어가면 router weight가 촉각 사용량과 맞는가 |
 
 카메라를 빼고 학습한 이전 실험에서 USB 성능이 떨어진 적이 있습니다(73→58%). `_sense`에서도 같은 일이 생길 수 있어 `_nodrop`을 함께
 돌립니다. 50회 평가의 95% 오차는 최대 ±14%p라, 몇 %p 차이로 우열을 말할 수 없습니다.

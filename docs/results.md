@@ -376,5 +376,33 @@ gear 선별 데이터는 r1+r2 DAgger의 57개 개입 중, 기어가 정상적�
 - **+3k:** USB·gear 58회는 기준선과 같다. chip·can은 8회에서 멈췄다(can 2/8은 표본이 작다). `_sense` +5k는 gear 20회만 평가했다(15/20).
 - 요약
   - +5k에서 router가 USB·chip 접촉 구간에서 촉각 expert를 고르기 시작했다(0.21–0.33, +3k 0.01–0.06). 하지만 촉각을 빼도 행동 변화는 작아(USB 0.004) 성능은 기준선과 같다.
-  - gear·chip·can의 결정적 단계에서 성공 에피소드가 촉각 expert를 더 골랐다. USB는 실패 쪽이 더 고르지만 회복하지 못한다.
+  - 실패가 가장 많이 나는 순간의 촉각 weight(성공 vs 실패): gear 기어를 축에 끼울 때 0.084 vs 0.028(실패 10건). chip 내려놓기 직전 0.31 vs 0.03(실패 3건). USB 슬롯 위 누르기 0.234 vs 0.240, can 들어서 무게 볼 때 0.079 vs 0.079로 차이 없음.
+  - router weight와 "감각을 빼면 행동이 바뀌는 정도"가 서로 맞지 않는다(호출 약 1만 9천 개). router는 top view에 gripper view만큼 주지만 행동은 gripper view에 기댄다(gear·chip 79–81%). 촉각은 잡는 순간 행동 의존이 가장 큰데(gear 21%) router는 그때 촉각에 0.007을 준다.
 - 모델별 자동 분석(단계별 감각 사용, 성공 vs 실패, 클립): 평가 서버 `analysis/auto/auto_report.md`, 스크립트 `scripts/analysis/auto_report.py`. 최신 성공률은 `logs/sense_status.txt`.
+
+## 감각별 MoE v2: dense routing, touchmoe — 50회 평가 완료 (2026-12-15 00:41)
+
+모두 DAgger 5k 체크포인트에서 시작해 5k step 학습(`-ft5k`). 같은 seed 10000–10049로 평가.
+
+| 모델 | 촉각이 들어가는 길 | router | USB | can | gear | chip |
+|---|---|---|---|---|---|---|
+| OpenVTLA DAgger (기준선) | backbone | 없음 | 35/50 (70%) | 39/50 (78%) | 43/50 (86%) | 19/20 (95%) |
+| `_sense_nodrop` +5k (top-2) | backbone + MoE | 3개 중 2개 | 33/50 (66%) | **43/50 (86%)** | 39/50 (78%) | 47/50 (94%) |
+| `_sense_nodrop_dense` | backbone + MoE | 3개 모두 섞음 | 37/50 (74%) | 31/50 (62%) | 42/50 (84%) | 44/50 (88%) |
+| `pi05_vision_*_touchmoe` | MoE만 (`tactile_prefix=False`) | 3개 모두 섞음, balance 0 | 33/50 (66%) | 29/50 (58%) | 40/50 (80%) | 40/50 (80%) |
+| vision-only DAgger | 없음 | 없음 | 31/50 (62%) | 32/50 (64%) | 34/50 (68%) | 37/50 (74%) |
+
+같은 seed 짝 비교(McNemar)에서 유의한 것:
+- can dense < top-2 (31 vs 43, p=0.008). dense는 기준선과 p=0.13.
+- can touchmoe < 기준선 (29 vs 39, p=0.04), < top-2 (p=0.003).
+- chip touchmoe < top-2 (40 vs 47, p=0.016).
+- 나머지(USB·gear 전부, chip dense)는 기준선과 차이 없음(p ≥ 0.25).
+
+분석(`analysis/auto/<모델>/report.json`):
+- **dense와 touchmoe 8개 모두 router가 모든 단계에서 0.33씩 균등.** 균형 손실을 끈 touchmoe에서도 같다. 원인 추정: 이미 잘 되는 DAgger 5k 위에서 세 expert의 효용(오차 감소)이 모두 0 근처라, 효용 정답 `softmax(gain/scale)`이 균등해진다.
+- **touchmoe는 촉각을 빼도 행동 변화가 0.0005**(카메라 0.02–0.36)로, 촉각이 MoE로만 들어가는데 MoE 보정이 사실상 0이다. vision-only DAgger에 추가 학습한 것과 같다. 그래서 촉각이 꼭 필요한 can·chip에서 촉각을 backbone에 넣는 모델보다 낮다.
+- dense는 촉각이 backbone으로 들어가 촉각 영향이 남아 있다(chip 잡기 0.026). 그런데도 can에서 vision-only 수준(62%)으로 떨어진 원인은 아직 모른다.
+- 결론: 지도학습으로 backbone(LoRA)과 MoE를 같이 학습하면 오차를 backbone이 먼저 가져가서 MoE에 고칠 것이 남지 않는다. 다음 확인 실험은 backbone 고정 + MoE만 학습.
+
+데이터: HF `yrpark/openvitac-openvtla-data`의 `eval/moe/`(rollouts: 결과·영상, traces: 감각 추적, analysis: 자동 리포트).
+
